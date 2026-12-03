@@ -40,7 +40,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Literal, TypedDict, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 SCHEMA_VERSION = 1
 BOT_LOGIN = "chatgpt-codex-connector[bot]"
@@ -100,6 +100,15 @@ ATTRIBUTION_RE = re.compile(
 )
 _BOT_EMAIL_RE = re.compile(r"\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE)
 ALLOWED_BOT_COMMITTERS = ("dependabot[bot]",)
+_DEPENDABOT_MANIFEST_FILES = frozenset(
+    {"uv.lock", "pyproject.toml", "package-lock.json", "package.json"}
+)
+_REQUIREMENTS_RE = re.compile(r"^requirements.*\.txt$")
+_DEV_GROUP_RE = re.compile(r"\b(dev(elopment)?[- ]dependencies)\b", re.IGNORECASE)
+_PATCH_BUMP_RE = re.compile(
+    r"\bfrom\s+v?(\d+)\.(\d+)\.(\d+)\s+to\s+v?(\d+)\.(\d+)\.(\d+)\b",
+    re.IGNORECASE,
+)
 _ROW_KIND: dict[str, Kind] = {"Code Review": "code_review", "Security Review": "security_review"}
 _STATUSES = {"completed", "running"}
 LIFECYCLE_EVENTS = {
@@ -160,6 +169,9 @@ class Snapshot(TypedDict):
     commits: list[CommitInfo]
     complete: bool
     incomplete_reasons: list[str]
+    pr_author: NotRequired[str]
+    changed_files: NotRequired[list[str]]
+    has_renamed_files: NotRequired[bool]
 
 
 @dataclass
@@ -190,9 +202,10 @@ class Verdict:
     kinds: dict[str, KindResult]
     reasons: list[str]
     evidence_time: str | None
+    exemption: str | None = None
 
     def to_json(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "schema_version": SCHEMA_VERSION,
             "qualified": self.qualified,
             "head_sha": self.head_sha,
@@ -203,6 +216,9 @@ class Verdict:
             "reasons": self.reasons,
             "evidence_time": self.evidence_time,
         }
+        if self.exemption is not None:
+            payload["exemption"] = self.exemption
+        return payload
 
 
 def parse_time(value: str | None) -> datetime | None:
@@ -459,8 +475,13 @@ def _evaluate_kind(
         return result, None
     requested_at = request[1]
     result.state = "requested"
+    failures = _failures(snapshot, requested_at)
     if summary is None:
-        result.reasons.append("summary_missing")
+        if failures:
+            result.state = "error"
+            result.reasons.append("review_error_reported")
+        else:
+            result.reasons.append("summary_missing")
         return result, None
     entry = summary.state.get(kind)
     if not isinstance(entry, dict):
@@ -479,11 +500,19 @@ def _evaluate_kind(
         return result, None
     result.commit_sha = sha
     if sha != snapshot["head_sha"]:
-        result.state = "stale"
-        result.reasons.append("summary_other_commit")
+        if failures:
+            result.state = "error"
+            result.reasons.append("review_error_reported")
+        else:
+            result.state = "stale"
+            result.reasons.append("summary_other_commit")
         return result, None
     if status == "running":
-        result.state = "running"
+        if failures:
+            result.state = "error"
+            result.reasons.append("review_error_reported")
+        else:
+            result.state = "running"
         return result, None
     row = summary.rows.get(kind)
     if row is None or row[0] != "completed" or not sha.startswith(row[1]) or row[2] is None:
@@ -578,6 +607,48 @@ def _head_findings(snapshot: Snapshot, summary: _Summary | None, kind: Kind) -> 
     )
 
 
+def _is_docs_only_path(path: str) -> bool:
+    if not path or path.startswith("/") or ".." in path.split("/"):
+        return False
+    if path.rsplit("/", 1)[-1] == "AGENTS.md":
+        return False
+    return path == "README.md" or (path.startswith("docs/") and path.endswith(".md"))
+
+
+def _is_dependabot_manifest_path(path: str) -> bool:
+    if not path or path.startswith("/") or ".." in path.split("/"):
+        return False
+    if path.startswith(".github/"):
+        return False
+    base = path.rsplit("/", 1)[-1]
+    return base in _DEPENDABOT_MANIFEST_FILES or bool(_REQUIREMENTS_RE.match(base))
+
+
+def review_exemption(snapshot: Snapshot) -> str | None:
+    """Return an explicit Codex-review exemption name, or None when review is required.
+
+    Exemptions never waive lifecycle, thread, attribution, or finding checks;
+    they only remove the requirement to wait for a Codex code-review receipt.
+    """
+    files = snapshot.get("changed_files") or []
+    if not files or snapshot.get("has_renamed_files"):
+        return None
+    if all(_is_docs_only_path(path) for path in files):
+        return "docs_only"
+    if snapshot.get("pr_author") == "dependabot[bot]" and all(
+        _is_dependabot_manifest_path(path) for path in files
+    ):
+        title = snapshot.get("title") or ""
+        if _DEV_GROUP_RE.search(title):
+            return "dependabot_patch_or_dev"
+        match = _PATCH_BUMP_RE.search(title)
+        if match:
+            maj1, min1, pat1, maj2, min2, pat2 = (int(g) for g in match.groups())
+            if (maj1, min1) == (maj2, min2) and pat2 > pat1:
+                return "dependabot_patch_or_dev"
+    return None
+
+
 def evaluate(snapshot: Snapshot) -> Verdict:
     reasons: list[str] = []
     if not snapshot["complete"]:
@@ -612,6 +683,7 @@ def evaluate(snapshot: Snapshot) -> Verdict:
         reasons.append("receipt_unknown_version")
 
     summary = _parse_summary(snapshot, reasons)
+    exemption = review_exemption(snapshot)
     kinds: dict[str, KindResult] = {}
     completions: list[datetime] = []
     required_complete = True
@@ -619,11 +691,21 @@ def evaluate(snapshot: Snapshot) -> Verdict:
         result, completed = _evaluate_kind(snapshot, kind, epoch, summary)
         kinds[kind] = result
         if kind in REQUIRED_KINDS:
-            if completed is None:
+            if completed is not None:
+                completions.append(completed)
+            elif exemption is not None:
+                if result.state == "findings" or _head_findings(snapshot, summary, kind):
+                    required_complete = False
+                    reasons.append(f"{kind}:unresolved_findings")
+                elif result.state == "blocked" and _ADVISORY_BLOCKING.intersection(result.reasons):
+                    required_complete = False
+                    reasons.extend(f"{kind}:{reason}" for reason in result.reasons)
+                else:
+                    result.state = "exempt"
+                    result.reasons = [f"exempt:{exemption}"]
+            else:
                 required_complete = False
                 reasons.extend(f"{kind}:{reason}" for reason in result.reasons or [result.state])
-            else:
-                completions.append(completed)
         elif result.state == "findings" or _head_findings(snapshot, summary, kind):
             # Advisory kinds never gate on completion, but findings they report
             # for this head block even when a newer request superseded them.
@@ -656,6 +738,7 @@ def evaluate(snapshot: Snapshot) -> Verdict:
         kinds=kinds,
         reasons=unique,
         evidence_time=format_time(max(completions)) if required_complete and completions else None,
+        exemption=exemption,
     )
 
 
@@ -675,6 +758,7 @@ _CONNECTIONS: dict[str, tuple[str, str]] = {
     ),
     "reviewThreads": ("", "isResolved"),
     "commits": ("", "commit { oid message author { email } committer { email } }"),
+    "files": ("", "path changeType"),
     "timelineItems": (
         ", itemTypes: [READY_FOR_REVIEW_EVENT, REOPENED_EVENT, CONVERT_TO_DRAFT_EVENT, "
         "HEAD_REF_FORCE_PUSHED_EVENT, BASE_REF_CHANGED_EVENT, BASE_REF_FORCE_PUSHED_EVENT, "
@@ -698,7 +782,7 @@ _PR_FIELDS = "state isDraft headRefOid baseRefName baseRefOid"
 _FIRST_QUERY = (
     "query($owner: String!, $repo: String!, $pr: Int!) { repository(owner: $owner, "
     "name: $repo) { owner { __typename login } pullRequest(number: $pr) { "
-    f"{_PR_FIELDS} title body "
+    f"{_PR_FIELDS} title body author {{ __typename login }} "
     + " ".join(_connection(key, after=False) for key in _CONNECTIONS)
     + " } } }"
 )
@@ -824,6 +908,10 @@ def collect(gh: GhRunner, repo: str, number: int) -> Snapshot:
         ):
             raise EvidenceError(f"PR #{number} lifecycle changed while reading evidence")
     owner = _obj(repository.get("owner"))
+    pr_author_obj = _obj(pull.get("author"))
+    pr_author_login = str(pr_author_obj.get("login") or "")
+    pr_author_type = str(pr_author_obj.get("__typename") or "")
+    pr_author = f"{pr_author_login}[bot]" if pr_author_type == "Bot" else pr_author_login
     reviews = [
         Review(
             **_comment(node),
@@ -842,6 +930,11 @@ def collect(gh: GhRunner, repo: str, number: int) -> Snapshot:
         head_sha=str(pull.get("headRefOid") or ""),
         base_ref=str(pull.get("baseRefName") or ""),
         base_sha=str(pull.get("baseRefOid") or ""),
+        pr_author=pr_author,
+        changed_files=[str(n.get("path") or "") for n in nodes["files"]],
+        has_renamed_files=any(
+            str(n.get("changeType") or "").upper() == "RENAMED" for n in nodes["files"]
+        ),
         comments=[_comment(node) for node in nodes["comments"]],
         reviews=reviews,
         unresolved_threads=sum(
@@ -875,6 +968,8 @@ def summarize(verdict: Verdict) -> Iterable[str]:
     yield f"## Review qualification: **{state}**"
     yield ""
     yield f"Head `{verdict.head_sha}`; lifecycle epoch `{verdict.epoch or 'none'}`."
+    if verdict.exemption:
+        yield f"Exemption: `{verdict.exemption}`."
     yield ""
     yield "| Review | State | Commit | Completed | Receipt |"
     yield "| --- | --- | --- | --- | --- |"
