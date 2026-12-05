@@ -2,8 +2,7 @@
 import { getCollection, render, type CollectionEntry } from 'astro:content'
 import BaseLayout from '../../layouts/BaseLayout.astro'
 import { chapterHref, repositoryUrl, withBase } from '../../lib/paths'
-import { PLATES } from '../../plates/models'
-import type { PlateId } from '../../plates/types'
+import { plateForChapter } from '../../lib/plates'
 
 export async function getStaticPaths() {
   const chapters = (await getCollection('chapters')).sort((a, b) => a.data.order - b.data.order)
@@ -27,18 +26,7 @@ interface Props {
 
 const { chapter, previous, next, chapters } = Astro.props as Props
 const { Content, headings } = await render(chapter)
-const chapterPlates: Partial<Record<string, PlateId>> = {
-  '01-plan': 'plate-01',
-  '02-hardware': 'plate-02',
-  '03-platform': 'plate-02',
-  '04-networking': 'plate-03',
-  '05-storage-backup': 'plate-04',
-  '06-security': 'plate-03',
-  '09-automation': 'plate-05',
-  '10-ai-agentic': 'plate-05',
-}
-const plateId = chapterPlates[chapter.id]
-const plate = plateId ? PLATES.find((candidate) => candidate.id === plateId) : undefined
+const plate = plateForChapter(chapter.id)
 ---
 
 <BaseLayout
