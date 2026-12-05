@@ -1,6 +1,20 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AUDIT_LEDGER_COLUMNS, FAILURES, PLATES, RECOVERY_STAGES } from './models'
+import * as models from './models'
+
+const { AUDIT_LEDGER_COLUMNS, FAILURES, PLATES, RECOVERY_STAGES } = models
 import { renderAll } from './render-entry'
+
+function siteSources(directory: string): string[] {
+  const files: string[] = []
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name)
+    if (entry.isDirectory()) files.push(...siteSources(path))
+    else if (/\.(ts|tsx|astro)$/.test(entry.name) && !path.endsWith(`${join('plates', 'models.ts')}`)) files.push(path)
+  }
+  return files
+}
 
 describe('plate models', () => {
   it('carries five plates in order', () => {
@@ -35,6 +49,16 @@ describe('plate models', () => {
   it('lists the audit ledger columns with placeholder examples', () => {
     for (const column of AUDIT_LEDGER_COLUMNS) {
       expect(column.example).toBeTruthy()
+    }
+  })
+
+  it('is read by a plate or a page', () => {
+    const sources = siteSources('site/src')
+      .map((path) => readFileSync(path, 'utf8'))
+      .join('\n')
+    for (const name of Object.keys(models)) {
+      const used = new RegExp(`\\b${name}\\b`).test(sources)
+      expect(used, `${name} is exported and never read`).toBe(true)
     }
   })
 

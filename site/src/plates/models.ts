@@ -233,20 +233,6 @@ export const AUDIT_LEDGER_COLUMNS: readonly LedgerColumn[] = [
   { key: 'verify', label: 'VERIFICATION', example: 'smoke: pass' },
 ]
 
-export interface AllowedFlow {
-  from: string
-  to: string
-  spec: string
-  note?: string
-}
-
-export const ALLOWED_FLOWS: readonly AllowedFlow[] = [
-  { from: 'PUBLIC', to: 'EDGE', spec: '443/tcp HTTPS only, TLS SNI required' },
-  { from: 'EDGE', to: 'CORE', spec: 'documented service ports', note: 'stateful return traffic only' },
-  { from: 'CORE', to: 'DATA', spec: 'documented CIDR, service accounts only', note: 'no shared credential with the application' },
-  { from: 'CORE', to: 'ANNEX (AI)', spec: 'unix socket, read-only' },
-]
-
 export const QUESTIONS: readonly {
   id: string
   question: string
@@ -299,22 +285,6 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
   { key: 'constrain', label: 'CONSTRAIN', note: 'policy and typed tools decide' },
   { key: 'verify', label: 'VERIFY', note: 'prove the live outcome' },
   { key: 'record', label: 'RECORD', note: 'write the durable evidence' },
-]
-
-export interface RecommendationSource {
-  chapter: string
-  claim: string
-}
-
-export const RECOMMENDATION_SOURCES: readonly RecommendationSource[] = [
-  { chapter: 'docs/01-plan.md', claim: 'Write the first three outcomes. Constraint list.' },
-  { chapter: 'docs/02-hardware.md', claim: 'Buy for role. Do not place the only backup inside the same chassis, pool, account, or power domain as the source.' },
-  { chapter: 'docs/04-networking.md', claim: 'Semantic zones and default-deny between them.' },
-  { chapter: 'docs/05-storage-backup.md', claim: '3-2-1-1-0 targets. RAID is availability, not backup.' },
-  { chapter: 'docs/06-security.md', claim: 'Preserve an independent recovery path for the identity service.' },
-  { chapter: 'docs/08-operations.md', claim: 'Run at least one critical check outside the primary failure domain.' },
-  { chapter: 'docs/09-automation.md', claim: 'Preview, approval, verification for mutations. Machine-readable operations.' },
-  { chapter: 'docs/10-ai-agentic.md', claim: 'Bound every objective with scope, iteration, cost, durable state, and a human stop condition.' },
 ]
 
 export const FIELD_NOTE_LINES: readonly string[] = [
