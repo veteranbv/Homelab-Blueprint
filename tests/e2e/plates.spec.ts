@@ -50,6 +50,23 @@ test('every chapter is static, canonical, and linked to its neighbors', async ({
   await expect(page.getByRole('img', { name: /top-down plan of three rooms/i })).toBeVisible()
 })
 
+test('chapter prose uses site routes for images and the next chapter', async ({ page }) => {
+  await page.goto('/chapters/04-networking/')
+  const prose = page.locator('.chapter-prose')
+  await expect(prose.locator('img')).toHaveAttribute('src', '/images/plate-03.png')
+  expect((await page.request.get('/images/plate-03.png')).ok()).toBe(true)
+  await expect(prose.getByRole('link', { name: 'Protect storage and prove recovery' })).toHaveAttribute(
+    'href',
+    '/chapters/05-storage-backup/',
+  )
+
+  await page.goto('/chapters/11-grow-share/')
+  await expect(page.locator('.chapter-prose').getByRole('link', { name: 'Homelab Blueprint' })).toHaveAttribute(
+    'href',
+    '/',
+  )
+})
+
 test('builder produces a permalink and copies a Markdown plan', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/builder/')

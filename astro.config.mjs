@@ -1,6 +1,8 @@
 import react from '@astrojs/react'
 import sitemap from '@astrojs/sitemap'
+import { satteri } from '@astrojs/markdown-satteri'
 import { defineConfig } from 'astro/config'
+import { createChapterLinkPlugin } from './site/src/lib/chapter-links.ts'
 
 const targets = {
   local: { site: 'http://localhost:4321', base: '/' },
@@ -22,5 +24,10 @@ export default defineConfig({
   site: target.site,
   base: target.base,
   trailingSlash: 'always',
+  markdown: {
+    processor: satteri({
+      hastPlugins: [createChapterLinkPlugin(target.base)],
+    }),
+  },
   integrations: [react(), ...(targetName === 'cloudflare' ? [sitemap()] : [])],
 })
