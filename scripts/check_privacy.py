@@ -11,22 +11,25 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TEXT_SUFFIXES = {
-    ".css",
-    ".html",
-    ".js",
-    ".json",
-    ".md",
-    ".mjs",
-    ".py",
-    ".sh",
-    ".svg",
-    ".toml",
-    ".ts",
-    ".tsx",
-    ".txt",
-    ".yaml",
-    ".yml",
+BINARY_SUFFIXES = {
+    ".br",
+    ".eot",
+    ".gif",
+    ".gz",
+    ".ico",
+    ".jpeg",
+    ".jpg",
+    ".mp3",
+    ".mp4",
+    ".otf",
+    ".pdf",
+    ".png",
+    ".ttf",
+    ".wasm",
+    ".webp",
+    ".woff",
+    ".woff2",
+    ".zip",
 }
 SKIP_DIRECTORIES = {"node_modules", "dist", "playwright-report", "test-results", "__pycache__", ".git"}
 PATTERNS = {
@@ -59,6 +62,18 @@ SYNTHETIC_EMAIL_FILES = {
 }
 
 
+def read_text(path: Path) -> str | None:
+    if path.suffix.lower() in BINARY_SUFFIXES:
+        return None
+    data = path.read_bytes()
+    if b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def configured_terms() -> list[str]:
     raw = os.environ.get("BLUEPRINT_PRIVATE_TERMS", "")
     return [term.strip() for term in raw.split(",") if len(term.strip()) >= 4]
@@ -70,12 +85,13 @@ def scan(root: Path = ROOT, private_terms: list[str] | None = None) -> list[str]
     for path in sorted(root.rglob("*")):
         if (
             not path.is_file()
-            or path.suffix not in TEXT_SUFFIXES
             or any(part in SKIP_DIRECTORIES for part in path.parts)
             or path.resolve() in SKIP_FILES
         ):
             continue
-        text = path.read_text(encoding="utf-8")
+        text = read_text(path)
+        if text is None:
+            continue
         relative = path.relative_to(root)
         for label, pattern in PATTERNS.items():
             if label == "email address" and relative in SYNTHETIC_EMAIL_FILES:

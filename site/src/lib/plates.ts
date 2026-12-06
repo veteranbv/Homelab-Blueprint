@@ -16,3 +16,8 @@ export function plateSlug(id: PlateId): string {
 export function plateFromSlug(slug: string) {
   return PLATES.find((plate) => slugs[plate.id] === slug)
 }
+
+export function plateForChapter(chapterId: string) {
+  const source = `docs/${chapterId}.md`
+  return PLATES.find((plate) => plate.chapters.includes(source))
+}
