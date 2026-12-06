@@ -59,6 +59,16 @@ class PrivacyTests(unittest.TestCase):
         self.assertTrue(any("literal IP address" in error for error in errors))
         self.assertTrue(any("assigned secret" in error for error in errors))
 
+    def test_unlisted_text_suffix_is_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            email = "owner" + "@" + "example.test"
+            (root / "Guide.astro").write_text(f"contact={email}\n", encoding="utf-8")
+            (root / "picture.png").write_bytes(f"contact={email}\n".encode())
+            errors = scan(root, [])
+        self.assertTrue(any(error.endswith("email address") and error.startswith("Guide.astro") for error in errors))
+        self.assertFalse(any(error.startswith("picture.png") for error in errors))
+
     def test_vendored_review_fixtures_relax_only_the_email_check(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
