@@ -31,8 +31,8 @@ describe('chapter references published from the guide', () => {
   })
 
   it('rewrites every srcset candidate', () => {
-    expect(rewriteSrcset('images/plate-03.png 1x, images/plate-03@2x.png 2x', '/')).toBe(
-      '/images/plate-03.png 1x, /images/plate-03@2x.png 2x',
+    expect(rewriteSrcset('images/plate-03.png 1x, images/plate-03-2x.png 2x', '/')).toBe(
+      '/images/plate-03.png 1x, /images/plate-03-2x.png 2x',
     )
   })
 
