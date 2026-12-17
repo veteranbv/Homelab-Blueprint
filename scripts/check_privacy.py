@@ -97,6 +97,12 @@ def scan(root: Path = ROOT, private_terms: list[str] | None = None) -> list[str]
             if label == "email address" and relative in SYNTHETIC_EMAIL_FILES:
                 continue
             for match in pattern.finditer(text):
+                if (
+                    label == "email address"
+                    and relative == Path(".github/scripts/review_contract.py")
+                    and match.group().casefold() == "noreply@github.com"
+                ):
+                    continue
                 line = text.count("\n", 0, match.start()) + 1
                 errors.append(f"{relative}:{line}: {label}")
         for pattern in (IPV4, IPV6):
