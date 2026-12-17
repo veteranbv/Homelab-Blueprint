@@ -3,7 +3,7 @@
 """Exact-version Codex code+security review qualification.
 
 One evaluator shared by the maintainer's review CLI and the required `review-gate`
-Actions job, which loads this file by path from trusted base-branch code. It is
+Actions job, which loads this file by path from trusted default-branch code. It is
 therefore standard-library only; `test_review_contract.py` enforces that.
 
 A PR qualifies only when all of these hold for the live head:
@@ -99,14 +99,23 @@ ATTRIBUTION_RE = re.compile(
     re.IGNORECASE,
 )
 _BOT_EMAIL_RE = re.compile(r"\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE)
-ALLOWED_BOT_COMMITTERS = ("dependabot[bot]",)
+_ALLOWED_BOT_EMAIL_RE = re.compile(
+    r"^(?:49699333\+)?dependabot\[bot\]@users\.noreply\.github\.com$",
+    re.IGNORECASE,
+)
+_GITHUB_WEBFLOW_COMMITTER_EMAIL = "noreply@github.com"
 _DEPENDABOT_MANIFEST_FILES = frozenset(
-    {"uv.lock", "pyproject.toml", "package-lock.json", "package.json"}
+    {"uv.lock", "pyproject.toml", "package-lock.json", "package.json", "go.mod", "go.sum"}
 )
 _REQUIREMENTS_RE = re.compile(r"^requirements.*\.txt$")
-_DEV_GROUP_RE = re.compile(r"\b(dev(elopment)?[- ]dependencies)\b", re.IGNORECASE)
-_PATCH_BUMP_RE = re.compile(
-    r"\bfrom\s+v?(\d+)\.(\d+)\.(\d+)\s+to\s+v?(\d+)\.(\d+)\.(\d+)\b",
+_DEV_GROUP_RE = re.compile(
+    r"\b(dev(elopment)?[- ]dependencies|minor[- ]and[- ]patch)\b", re.IGNORECASE
+)
+_SEMVER_BUMP_RE = re.compile(
+    r"\bfrom\s+v?(?P<maj1>\d+)\.(?P<min1>\d+)\.(?P<pat1>\d+)"
+    r"(?:\.(?P<rev1>\d+))?(?P<suf1>(?:\.\w|[-+_a-zA-Z])[^\s,;)]*)?"
+    r"\s+to\s+v?(?P<maj2>\d+)\.(?P<min2>\d+)\.(?P<pat2>\d+)"
+    r"(?:\.(?P<rev2>\d+))?(?P<suf2>(?:\.\w|[-+_a-zA-Z])[^\s,;)]*)?",
     re.IGNORECASE,
 )
 _ROW_KIND: dict[str, Kind] = {"Code Review": "code_review", "Security Review": "security_review"}
@@ -129,6 +138,7 @@ class Comment(TypedDict):
     created_at: str
     edited: bool
     body: str
+    last_edited_at: NotRequired[str | None]
 
 
 class Review(Comment):
@@ -406,6 +416,8 @@ def _latest_request(
 ) -> tuple[Comment, datetime] | None:
     latest: tuple[Comment, datetime] | None = None
     for comment in snapshot["comments"]:
+        if comment["edited"]:
+            continue
         if comment["author"] != snapshot["owner"] or comment["author_type"] != "User":
             continue
         if kind not in _request_kinds(comment["body"]):
@@ -426,7 +438,9 @@ def _receipt(snapshot: Snapshot, kind: Kind, after: datetime, until: datetime) -
     return matches[-1] if matches else None
 
 
-def _receipts(snapshot: Snapshot, kind: Kind, after: datetime, until: datetime) -> list[Comment]:
+def _receipts(
+    snapshot: Snapshot, kind: Kind, after: datetime | None, until: datetime
+) -> list[Comment]:
     """Unedited bot receipts of exactly `kind` for the head in (after, until], oldest first."""
     head = snapshot["head_sha"]
     candidates: list[Comment] = []
@@ -446,7 +460,8 @@ def _receipts(snapshot: Snapshot, kind: Kind, after: datetime, until: datetime) 
             and not _FAILURE_RE.search(item["body"])
             and _receipt_kind(item["body"]) == kind
             and created is not None
-            and after < created <= until
+            and (after is None or after < created)
+            and created <= until
         ):
             matches.append((created, item))
     return [item for _, item in sorted(matches, key=lambda match: match[0])]
@@ -556,7 +571,7 @@ def _explicit_security_clean(
     kind: Kind,
     entry: dict[str, object],
     summary: _Summary,
-    after: datetime,
+    after: datetime | None,
     until: datetime,
 ) -> bool:
     """Whether a null-findings security completion is Codex's explicit clean result.
@@ -579,6 +594,14 @@ def has_attribution(text: str) -> bool:
     return any(ATTRIBUTION_RE.match(line) for line in text.splitlines())
 
 
+def _is_dependabot_email(email: str) -> bool:
+    return bool(_ALLOWED_BOT_EMAIL_RE.fullmatch(email))
+
+
+def _is_dependabot_committer_email(email: str) -> bool:
+    return _is_dependabot_email(email) or email.lower() == _GITHUB_WEBFLOW_COMMITTER_EMAIL
+
+
 def _identity_violations(snapshot: Snapshot) -> list[str]:
     """AI attribution or app/bot authorship anywhere that can reach main."""
     reasons: list[str] = []
@@ -589,9 +612,7 @@ def _identity_violations(snapshot: Snapshot) -> list[str]:
         if has_attribution(commit["message"]):
             reasons.append(f"ai_attribution_in_commit:{short}")
         for email in (commit["author_email"], commit["committer_email"]):
-            if _BOT_EMAIL_RE.search(email) and not any(
-                allowed in email.lower() for allowed in ALLOWED_BOT_COMMITTERS
-            ):
+            if _BOT_EMAIL_RE.search(email) and not _is_dependabot_email(email):
                 reasons.append(f"non_owner_commit:{short}")
                 break
     return reasons
@@ -607,21 +628,79 @@ def _head_findings(snapshot: Snapshot, summary: _Summary | None, kind: Kind) -> 
     )
 
 
+def _head_summary_blocking(
+    snapshot: Snapshot,
+    summary: _Summary | None,
+    kind: Kind,
+    epoch: datetime | None = None,
+) -> list[str]:
+    """Fail-closed summary checks on the current head, even without an active request."""
+    if summary is None:
+        return []
+    entry = summary.state.get(kind)
+    if not isinstance(entry, dict):
+        return ["summary_kind_missing"]
+    typed_entry = cast(dict[str, object], entry)
+    if _not_run(kind, typed_entry, summary):
+        return []
+    status, sha = typed_entry.get("status"), typed_entry.get("commit_sha")
+    if status not in _STATUSES or not isinstance(sha, str):
+        return ["summary_kind_unknown"]
+    if sha != snapshot["head_sha"]:
+        return []
+    unresolved = typed_entry.get("has_unresolved_findings")
+    if unresolved is True:
+        return ["unresolved_findings"]
+    if status == "running":
+        return []
+    row = summary.rows.get(kind)
+    if row is None or row[0] != "completed" or not sha.startswith(row[1]) or row[2] is None:
+        return ["summary_row_contradicts_state"]
+    if unresolved is False:
+        return []
+    if unresolved is None and _explicit_security_clean(
+        snapshot,
+        kind,
+        typed_entry,
+        summary,
+        epoch,
+        row[2] + RECEIPT_SKEW,
+    ):
+        return []
+    return ["unresolved_findings"] if kind == "security_review" else ["findings_unknown"]
+
+
 def _is_docs_only_path(path: str) -> bool:
-    if not path or path.startswith("/") or ".." in path.split("/"):
+    if not path or path.startswith("/"):
         return False
-    if path.rsplit("/", 1)[-1] == "AGENTS.md":
+    parts = path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    if parts[-1] == "AGENTS.md":
         return False
     return path == "README.md" or (path.startswith("docs/") and path.endswith(".md"))
 
 
 def _is_dependabot_manifest_path(path: str) -> bool:
-    if not path or path.startswith("/") or ".." in path.split("/"):
+    if not path or path.startswith("/"):
+        return False
+    parts = path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
         return False
     if path.startswith(".github/"):
         return False
-    base = path.rsplit("/", 1)[-1]
+    base = parts[-1]
     return base in _DEPENDABOT_MANIFEST_FILES or bool(_REQUIREMENTS_RE.match(base))
+
+
+def _is_minor_or_patch_bump(match: re.Match[str]) -> bool:
+    if match.group("suf1") or match.group("suf2"):
+        return False
+    maj1, min1, pat1 = int(match.group("maj1")), int(match.group("min1")), int(match.group("pat1"))
+    maj2, min2, pat2 = int(match.group("maj2")), int(match.group("min2")), int(match.group("pat2"))
+    rev1 = int(match.group("rev1") or 0)
+    rev2 = int(match.group("rev2") or 0)
+    return maj1 == maj2 and (min2, pat2, rev2) > (min1, pat1, rev1)
 
 
 def review_exemption(snapshot: Snapshot) -> str | None:
@@ -633,19 +712,31 @@ def review_exemption(snapshot: Snapshot) -> str | None:
     files = snapshot.get("changed_files") or []
     if not files or snapshot.get("has_renamed_files"):
         return None
-    if all(_is_docs_only_path(path) for path in files):
+    owner = snapshot.get("owner")
+    if (
+        owner
+        and snapshot.get("pr_author") == owner
+        and all(_is_docs_only_path(path) for path in files)
+    ):
         return "docs_only"
     if snapshot.get("pr_author") == "dependabot[bot]" and all(
         _is_dependabot_manifest_path(path) for path in files
     ):
+        commits = snapshot.get("commits") or []
+        if not commits or not all(
+            _is_dependabot_email(commit["author_email"])
+            and _is_dependabot_committer_email(commit["committer_email"])
+            for commit in commits
+        ):
+            return None
         title = snapshot.get("title") or ""
+        matches = list(_SEMVER_BUMP_RE.finditer(title))
+        if matches:
+            if all(_is_minor_or_patch_bump(match) for match in matches):
+                return "dependabot_minor_or_patch"
+            return None
         if _DEV_GROUP_RE.search(title):
-            return "dependabot_patch_or_dev"
-        match = _PATCH_BUMP_RE.search(title)
-        if match:
-            maj1, min1, pat1, maj2, min2, pat2 = (int(g) for g in match.groups())
-            if (maj1, min1) == (maj2, min2) and pat2 > pat1:
-                return "dependabot_patch_or_dev"
+            return "dependabot_minor_or_patch"
     return None
 
 
@@ -663,18 +754,40 @@ def evaluate(snapshot: Snapshot) -> Verdict:
         reasons.append("unresolved_threads")
     reasons.extend(_identity_violations(snapshot))
     epoch = _lifecycle_epoch(snapshot)
+    latest_requests = {kind: _latest_request(snapshot, kind, epoch) for kind in KINDS}
     for comment in snapshot["comments"]:
-        # An edited current-generation request makes its authorization ambiguous.
+        # An edited current-generation request makes its authorization ambiguous
+        # unless a strictly newer unedited owner request supersedes both its
+        # creation and its last edit timestamp.
         created = parse_time(comment["created_at"])
+        edited_at = parse_time(comment.get("last_edited_at"))
+        req_kinds = _request_kinds(comment["body"])
         if (
             comment["edited"]
-            and (epoch is None or (created is not None and created > epoch))
+            and (
+                epoch is None
+                or created is None
+                or created >= epoch
+                or edited_at is None
+                or edited_at >= epoch
+            )
             and comment["author"] == snapshot["owner"]
-            and _request_kinds(comment["body"])
+            and req_kinds
             and snapshot["head_sha"] in _SHA_RE.findall(comment["body"])  # any claim on this head
         ):
-            reasons.append("request_edited")
-            break
+            superseded = (
+                created is not None
+                and edited_at is not None
+                and all(
+                    (latest := latest_requests[kind]) is not None
+                    and latest[1] > created
+                    and latest[1] > edited_at
+                    for kind in req_kinds
+                )
+            )
+            if not superseded:
+                reasons.append("request_edited")
+                break
     if any(
         _RECEIPT_ANY_VERSION_RE.search(c["body"]) and _RECEIPT_MARKER not in c["body"]
         for c in [*snapshot["comments"], *snapshot["reviews"]]
@@ -694,9 +807,13 @@ def evaluate(snapshot: Snapshot) -> Verdict:
             if completed is not None:
                 completions.append(completed)
             elif exemption is not None:
+                summary_blocks = _head_summary_blocking(snapshot, summary, kind, epoch)
                 if result.state == "findings" or _head_findings(snapshot, summary, kind):
                     required_complete = False
                     reasons.append(f"{kind}:unresolved_findings")
+                elif summary_blocks:
+                    required_complete = False
+                    reasons.extend(f"{kind}:{reason}" for reason in summary_blocks)
                 elif result.state == "blocked" and _ADVISORY_BLOCKING.intersection(result.reasons):
                     required_complete = False
                     reasons.extend(f"{kind}:{reason}" for reason in result.reasons)
@@ -715,10 +832,14 @@ def evaluate(snapshot: Snapshot) -> Verdict:
             reasons.extend(f"{kind}:{reason}" for reason in result.reasons)
         elif completed is not None:
             completions.append(completed)  # the gate must also be newer than these
+        elif advisory_blocks := _head_summary_blocking(snapshot, summary, kind, epoch):
+            # Unrecognized, contradictory, or ambiguous null-findings entries on the
+            # head must also block when no owner request exists or after a newer retry.
+            reasons.extend(f"{kind}:{reason}" for reason in advisory_blocks)
 
     requests: dict[str, dict[str, object] | None] = {}
     for kind in KINDS:
-        latest = _latest_request(snapshot, kind, epoch)
+        latest = latest_requests[kind]
         requests[kind] = (
             {
                 "id": latest[0]["id"],
@@ -797,12 +918,12 @@ def _page_query(key: str) -> str:
 
 
 def _final_query() -> str:
-    """Identity plus the lifecycle count and newest event, re-read after pagination."""
+    """Identity plus the filtered lifecycle count and newest event, re-read after pagination."""
     args, nodes = _CONNECTIONS["timelineItems"]
     return (
         "query($owner: String!, $repo: String!, $pr: Int!) { repository(owner: $owner, "
         f"name: $repo) {{ pullRequest(number: $pr) {{ {_PR_FIELDS} "
-        f"timelineItems(last: 1{args}) {{ totalCount nodes {{ {nodes} }} }} }} }} }}"
+        f"timelineItems(last: 1{args}) {{ filteredCount nodes {{ {nodes} }} }} }} }} }}"
     )
 
 
@@ -852,12 +973,17 @@ def _comment(node: JsonDict) -> Comment:
     login = str(author.get("login") or "")
     author_type = str(author.get("__typename") or "")
     identifier = node.get("databaseId")
+    last_edited_raw = node.get("lastEditedAt")
+    last_edited_at = (
+        str(last_edited_raw) if isinstance(last_edited_raw, str) and last_edited_raw else None
+    )
     return Comment(
         id=identifier if isinstance(identifier, int) else 0,
         author=f"{login}[bot]" if author_type == "Bot" else login,
         author_type=author_type,
         created_at=str(node.get("createdAt") or node.get("submittedAt") or ""),
-        edited=node.get("lastEditedAt") is not None,
+        edited=last_edited_raw is not None,
+        last_edited_at=last_edited_at,
         body=str(node.get("body") or ""),
     )
 
@@ -894,15 +1020,19 @@ def collect(gh: GhRunner, repo: str, number: int) -> Snapshot:
     if paginated and not incomplete:
         # Incomplete evidence already blocks with its own reason. Identity
         # alone cannot see a draft/ready flip or a force-push away and back
-        # while later pages were read; the lifecycle count and newest event can.
+        # while later pages were read; the filtered lifecycle count and newest
+        # event can (GitHub's `totalCount` ignores `itemTypes`).
         final = _obj(_graphql(gh, repo, number, _final_query(), None).get("pullRequest"))
         timeline = _obj(final.get("timelineItems"))
+        filtered_count = timeline.get("filteredCount")
         listed = timeline.get("nodes")
         latest = [_obj(n) for n in listed][-1:] if isinstance(listed, list) else []
         seen = nodes["timelineItems"][-1:]
         if (
             _identity(final) != identity
-            or timeline.get("totalCount") != len(nodes["timelineItems"])
+            or isinstance(filtered_count, bool)
+            or not isinstance(filtered_count, int)
+            or filtered_count != len(nodes["timelineItems"])
             or [(n.get("__typename"), n.get("createdAt")) for n in latest]
             != [(n.get("__typename"), n.get("createdAt")) for n in seen]
         ):
