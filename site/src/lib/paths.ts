@@ -1,5 +1,10 @@
 export const repositoryUrl = 'https://github.com/veteranbv/Homelab-Blueprint'
 export const canonicalGuideBase = 'https://homelab.codes/guide'
+export const siteName = 'Homelab Blueprint'
+
+export function pageTitle(title: string): string {
+  return title === siteName ? title : `${title} | ${siteName}`
+}
 
 export function withBase(path: string): string {
   const base = import.meta.env.BASE_URL.replace(/\/$/, '')

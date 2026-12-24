@@ -16,8 +16,8 @@ import { Plate04Recovery } from './Plate04Recovery'
 import { Plate05Loop } from './Plate05Loop'
 import type { FailureId, PlateId, PlateManifestEntry, Theme } from './types'
 import { useBrowserValue } from '../lib/browser-value'
-import { chapterHref, withBase } from '../lib/paths'
-import { plateSlug } from '../lib/plates'
+import { chapterHref, pageTitle, withBase } from '../lib/paths'
+import { plateSlug, plateTitle } from '../lib/plates'
 
 interface PlateStageProps {
   initialPlateId?: PlateId
@@ -78,7 +78,7 @@ function PlateReader({ plate, onInspect }: PlateReaderProps) {
     <div className="plate-reader" data-testid={`plate-reader-${plate.id}`}>
       <div className="plate-reader-head">
         <p className="plate-reader-eyebrow">{`Plate ${plate.number}, ${plate.eyebrow}`}</p>
-        <h3 className="plate-reader-title">{plate.name}</h3>
+        <h2 className="plate-reader-title">{plate.name}</h2>
         <p className="plate-reader-teaching">{plate.teachingPoint}</p>
       </div>
       <ol className="plate-reader-notes">
@@ -192,6 +192,10 @@ export function PlateStage({ initialPlateId = 'plate-01' }: PlateStageProps) {
   const activeIndex = useMemo(() => PLATES.findIndex((plate) => plate.id === activeId), [activeId])
   const activePlate = PLATES[Math.max(0, activeIndex)]
 
+  useEffect(() => {
+    document.title = pageTitle(plateTitle(activePlate))
+  }, [activePlate])
+
   const applicableFailures = useMemo(
     () => FAILURES.filter((candidate) => candidate.applicablePlates.includes(activeId)),
     [activeId],
@@ -205,31 +209,33 @@ export function PlateStage({ initialPlateId = 'plate-01' }: PlateStageProps) {
 
   const effectiveFailureCopy = FAILURES.find((candidate) => candidate.id === effectiveFailure)
 
-  const move = useCallback(
-    (direction: -1 | 1) => {
-      const next = (activeIndex + direction + PLATES.length) % PLATES.length
+  // The focus goes with the selection. Without it a screen reader does not say which plate is open.
+  const moveTo = useCallback(
+    (index: number) => {
+      const next = (index + PLATES.length) % PLATES.length
       activatePlate(PLATES[next].id)
+      listRef.current?.querySelectorAll('button')[next].focus()
     },
-    [activeIndex, activatePlate],
+    [activatePlate],
   )
 
   const onTabsKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (event.key === 'ArrowRight') {
         event.preventDefault()
-        move(1)
+        moveTo(activeIndex + 1)
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault()
-        move(-1)
+        moveTo(activeIndex - 1)
       } else if (event.key === 'Home') {
         event.preventDefault()
-        activatePlate(PLATES[0].id)
+        moveTo(0)
       } else if (event.key === 'End') {
         event.preventDefault()
-        activatePlate(PLATES[PLATES.length - 1].id)
+        moveTo(PLATES.length - 1)
       }
     },
-    [activatePlate, move],
+    [activeIndex, moveTo],
   )
 
   const onFailureChange = useCallback((value: string) => {
@@ -244,7 +250,7 @@ export function PlateStage({ initialPlateId = 'plate-01' }: PlateStageProps) {
       <div className="plate-stage-heading">
         <div>
           <p className="eyebrow">A working drawing set</p>
-          <h2 id="plate-stage-title">Five plates that carry the whole design.</h2>
+          <h1 id="plate-stage-title">Five plates that carry the whole design.</h1>
         </div>
         <p>
           Each plate is one sheet from a working set. Move between them, then break a dependency to see which
@@ -284,7 +290,7 @@ export function PlateStage({ initialPlateId = 'plate-01' }: PlateStageProps) {
         <div className="plate-controls">
           <div className="plate-info">
             <p className="eyebrow">{activePlate.eyebrow}</p>
-            <h3>{activePlate.name}</h3>
+            <h2>{activePlate.name}</h2>
             <p>{activePlate.teachingPoint}</p>
           </div>
           <div className="plate-failure">

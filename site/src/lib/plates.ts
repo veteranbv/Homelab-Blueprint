@@ -1,5 +1,5 @@
 import { PLATES } from '../plates/models'
-import type { PlateId } from '../plates/types'
+import type { PlateId, PlateManifestEntry } from '../plates/types'
 
 const slugs: Record<PlateId, string> = {
   'plate-01': '01-question-sheet',
@@ -11,6 +11,10 @@ const slugs: Record<PlateId, string> = {
 
 export function plateSlug(id: PlateId): string {
   return slugs[id]
+}
+
+export function plateTitle(plate: PlateManifestEntry): string {
+  return `Plate ${plate.number}: ${plate.name}`
 }
 
 export function plateFromSlug(slug: string) {

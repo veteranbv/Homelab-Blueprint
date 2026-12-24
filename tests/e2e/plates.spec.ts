@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -54,6 +55,12 @@ test('every chapter is static, canonical, and linked to its neighbors', async ({
   )
   await expect(page.getByRole('link', { name: 'Protect storage and prove recovery', exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: /top-down plan of three rooms/i })).toBeVisible()
+})
+
+test('the link under a chapter drawing opens that drawing', async ({ page }) => {
+  await page.goto('/chapters/05-storage-backup/')
+  await page.getByRole('link', { name: 'Open the interactive drawing.' }).click()
+  await expect(page).toHaveURL(/\/plates\/04-recovery-chain\/$/)
 })
 
 test('chapter prose uses site routes for images and the next chapter', async ({ page }) => {
@@ -142,6 +149,7 @@ test.describe('interactive plates', () => {
     await page.goto('/plates/01-question-sheet/#plate-03')
     await expect(page.locator('#tab-plate-03')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('plate-canvas-plate-03')).toBeAttached()
+    await expect(page).toHaveTitle(/^Plate 03: /)
     expect(errors).toEqual([])
   })
 
@@ -189,14 +197,24 @@ test.describe('interactive plates', () => {
     }
   })
 
-  test('keyboard arrow keys walk tabs and update the shareable URL', async ({ page }) => {
+  test('keys move the selection, the focus, the title and the shareable URL', async ({ page }) => {
     await openInteractive(page, '/plates/01-question-sheet/')
     await page.locator('#tab-plate-01').focus()
-    await page.keyboard.press('ArrowRight')
-    await expect(page.locator('#tab-plate-02')).toHaveAttribute('aria-selected', 'true')
-    await expect(page).toHaveURL(/02-one-useful-host/)
-    await page.keyboard.press('End')
-    await expect(page.locator('#tab-plate-05')).toHaveAttribute('aria-selected', 'true')
+    for (const [key, number] of [
+      ['ArrowRight', 2],
+      ['ArrowLeft', 1],
+      ['ArrowLeft', 5],
+      ['ArrowRight', 1],
+      ['End', 5],
+      ['Home', 1],
+    ] as const) {
+      const [id, slug] = PLATES[number - 1]
+      await page.keyboard.press(key)
+      await expect(page.locator(`#tab-${id}`)).toHaveAttribute('aria-selected', 'true')
+      await expect(page.locator(`#tab-${id}`)).toBeFocused()
+      await expect(page).toHaveTitle(new RegExp(`^Plate 0${number}: `))
+      await expect(page).toHaveURL(new RegExp(`/plates/${slug}/$`))
+    }
   })
 
   test('reduced motion keeps the selected plate usable', async ({ page }) => {
@@ -217,13 +235,17 @@ test('mobile reader replaces the unreadably small SVG', async ({ page }, testInf
   expect(await bodyOverflowX(page)).toBeLessThanOrEqual(1)
 })
 
-test('representative pages have no serious accessibility findings', async ({ page }) => {
-  for (const route of ['/', '/chapters/05-storage-backup/', '/builder/']) {
+const chapters = readdirSync('docs').filter((name) => /^\d{2}-.+\.md$/.test(name))
+for (const route of [
+  '/',
+  '/builder/',
+  '/plates/',
+  ...PLATES.map(([, slug]) => `/plates/${slug}/`),
+  ...chapters.map((name) => `/chapters/${name.replace(/\.md$/, '')}/`),
+]) {
+  test(`no accessibility findings on ${route}`, async ({ page }) => {
     await page.goto(route)
-    const results = await new AxeBuilder({ page }).analyze()
-    const serious = results.violations.filter(
-      (violation) => violation.impact === 'serious' || violation.impact === 'critical',
-    )
-    expect(serious, `${route}: ${serious.map((item) => item.id).join(', ')}`).toEqual([])
-  }
-})
+    const { violations } = await new AxeBuilder({ page }).analyze()
+    expect(violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target).join(' ')}`)).toEqual([])
+  })
+}

@@ -3,6 +3,7 @@ import sitemap from '@astrojs/sitemap'
 import { satteri } from '@astrojs/markdown-satteri'
 import { defineConfig } from 'astro/config'
 import { createChapterLinkPlugin } from './site/src/lib/chapter-links.ts'
+import { focusableTables } from './site/src/lib/focusable-tables.ts'
 
 const targets = {
   local: { site: 'http://localhost:4321', base: '/' },
@@ -26,7 +27,7 @@ export default defineConfig({
   trailingSlash: 'always',
   markdown: {
     processor: satteri({
-      hastPlugins: [createChapterLinkPlugin(target.base)],
+      hastPlugins: [createChapterLinkPlugin(target.base), focusableTables],
     }),
   },
   integrations: [react(), ...(targetName === 'cloudflare' ? [sitemap()] : [])],

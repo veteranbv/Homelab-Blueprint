@@ -43,13 +43,13 @@ reads a small typed model from `site/src/plates/models.ts`. The same source
 renders in the interactive site and produces the README images.
 
 ```bash
-npm run render:plates          # write light and dark SVGs and PNGs
+npm run render:plates          # write the SVG and PNG of each plate
 npm run render:plates:check    # verify the working tree matches the source
 ```
 
 The renderer uses the already-installed Playwright Chromium to rasterize each
-SVG. Output goes to `docs/images/plate-0N.svg`, `docs/images/plate-0N-dark.svg`,
-and matching PNGs. SVG output is byte-stable across platforms; browser font
+SVG. Output goes to `docs/images/plate-0N.svg` and `docs/images/plate-0N.png`,
+in the dark theme only. SVG output is byte-stable across platforms; browser font
 rasterization is not. CI therefore reproduces and compares the SVGs, requires
 every PNG, and checks each committed PNG against its SHA-256 in
 `docs/images/render-manifest.json`.
