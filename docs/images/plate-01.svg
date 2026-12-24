@@ -47,10 +47,10 @@
     .fade-in.d-4    { animation-delay: 500ms; }
     .fade-in.d-5    { animation-delay: 580ms; }
     .cursor         {  }
-    .failure-stamp  { transform-origin: center;  }
+    .failure-stamp  { transform-box: fill-box; transform-origin: center;  }
     @keyframes plate-fade { to { opacity: 1; } }
     @keyframes plate-blink { 50% { opacity: 0; } }
-    @keyframes plate-stamp { from { opacity: 0; transform: scale(0.86) rotate(-6deg); } to { opacity: 1; transform: scale(1) rotate(-3deg); } }
+    @keyframes plate-stamp { from { opacity: 0; transform: scale(0.86) rotate(-3deg); } }
     @media (prefers-reduced-motion: reduce) {
       .fade-in, .failure-stamp { animation: none !important; opacity: 1 !important; }
       .cursor { animation: none !important; }

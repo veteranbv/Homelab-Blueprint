@@ -131,11 +131,13 @@ export function Plate05Loop({ theme, failure, reducedMotion }: Plate05Props) {
                 <tspan>{card.preview}</tspan>
               </text>
               {sealed && (
-                <g className="failure-stamp" transform={`translate(${CARDS.x + CARDS.w - 62} ${y + 62}) rotate(-10)`}>
-                  <rect x={-36} y={-14} width={72} height={22} className="plate-stroke-warn w15 plate-fill-paper" />
-                  <text x={0} y={2} textAnchor="middle" className="t-stamp plate-warn" fill={tokens.warn}>
-                    SEALED
-                  </text>
+                <g transform={`translate(${CARDS.x + CARDS.w - 62} ${y + 62}) rotate(-10)`}>
+                  <g className="failure-stamp">
+                    <rect x={-36} y={-14} width={72} height={22} className="plate-stroke-warn w15 plate-fill-paper" />
+                    <text x={0} y={2} textAnchor="middle" className="t-stamp plate-warn" fill={tokens.warn}>
+                      SEALED
+                    </text>
+                  </g>
                 </g>
               )}
             </g>
@@ -239,11 +241,13 @@ export function Plate05Loop({ theme, failure, reducedMotion }: Plate05Props) {
             decides what runs
           </text>
           {identityDown && (
-            <g className="failure-stamp" transform="translate(0 60) rotate(-6)">
-              <rect x={-56} y={-14} width={112} height={22} className="plate-stroke-warn w15 plate-fill-paper" />
-              <text y={2} textAnchor="middle" className="t-stamp plate-warn" fill={tokens.warn}>
-                BREAK-GLASS
-              </text>
+            <g transform="translate(0 60) rotate(-6)">
+              <g className="failure-stamp">
+                <rect x={-56} y={-14} width={112} height={22} className="plate-stroke-warn w15 plate-fill-paper" />
+                <text y={2} textAnchor="middle" className="t-stamp plate-warn" fill={tokens.warn}>
+                  BREAK-GLASS
+                </text>
+              </g>
             </g>
           )}
         </g>

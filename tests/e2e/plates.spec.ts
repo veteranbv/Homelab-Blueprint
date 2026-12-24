@@ -141,6 +141,33 @@ test.describe('interactive plates', () => {
     await expect(page.locator('.plate-failure-lesson')).toContainText(/lives outside this host/i)
   })
 
+  test('stamps stay on the card they mark', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile-380', 'the small screen hides the drawing')
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      await page.emulateMedia({ reducedMotion })
+      for (const [slug, failure, count] of [
+        ['04-recovery-chain', 'none', 1],
+        ['05-bounded-automation', 'identity', 4],
+      ] as const) {
+        await openInteractive(page, `/plates/${slug}/`)
+        await page.getByLabel(/simulate a failure/i).selectOption(failure)
+        const drawing = page.locator('.plate-canvas svg')
+        await expect(drawing.locator('.failure-stamp')).toHaveCount(count)
+        const outside = await drawing.evaluate(async (svg) => {
+          const running = svg.getAnimations({ subtree: true })
+          await Promise.all(running.filter((a) => a.effect?.getTiming().iterations === 1).map((a) => a.finished))
+          return [...svg.querySelectorAll('.failure-stamp')].filter((stamp) => {
+            // The first shape in the group around a stamp is its card. One stamp hangs a little over.
+            const card = stamp.closest('g:has(> :is(rect, path)):not(.failure-stamp)')!.querySelector(':scope > :is(rect, path)')!
+            const [inner, outer] = [stamp.getBoundingClientRect(), card.getBoundingClientRect()]
+            return inner.left < outer.left || inner.right > outer.right || inner.top < outer.top || inner.bottom > outer.bottom + 8
+          }).map((stamp) => stamp.textContent)
+        })
+        expect.soft(outside, `${slug}, motion ${reducedMotion}`).toEqual([])
+      }
+    }
+  })
+
   test('keyboard arrow keys walk tabs and update the shareable URL', async ({ page }) => {
     await openInteractive(page, '/plates/01-question-sheet/')
     await page.locator('#tab-plate-01').focus()
