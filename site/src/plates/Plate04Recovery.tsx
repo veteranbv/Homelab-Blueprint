@@ -141,14 +141,13 @@ export function Plate04Recovery({ theme, failure, reducedMotion }: Plate04Props)
             )}
 
             {isProven && (
-              <g
-                className="failure-stamp"
-                transform={`translate(${tabX + tabW - 130} ${tabY + TABS.height / 2}) rotate(-4)`}
-              >
-                <rect x={-84} y={-20} width={168} height={40} fill="none" className="plate-stroke-verify w25" />
-                <text y={6} textAnchor="middle" className="t-stamp plate-verify" fill={tokens.verify}>
-                  PROVEN, DATED
-                </text>
+              <g transform={`translate(${tabX + tabW - 130} ${tabY + TABS.height / 2}) rotate(-4)`}>
+                <g className="failure-stamp">
+                  <rect x={-84} y={-20} width={168} height={40} fill="none" className="plate-stroke-verify w25" />
+                  <text y={6} textAnchor="middle" className="t-stamp plate-verify" fill={tokens.verify}>
+                    PROVEN, DATED
+                  </text>
+                </g>
               </g>
             )}
 

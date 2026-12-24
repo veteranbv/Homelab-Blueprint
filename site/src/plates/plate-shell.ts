@@ -27,6 +27,8 @@ export function plateTokens() {
 const SANS = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
 const MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
 
+// A CSS transform replaces the transform attribute of the same element. The attribute that
+// places a stamp therefore goes on a group around `.failure-stamp`, which is animated.
 export function plateStyleBlock(theme: Theme, reducedMotion: boolean) {
   const t = plateTokens()
   return `
@@ -77,10 +79,10 @@ export function plateStyleBlock(theme: Theme, reducedMotion: boolean) {
     .fade-in.d-4    { animation-delay: 500ms; }
     .fade-in.d-5    { animation-delay: 580ms; }
     .cursor         { ${reducedMotion ? '' : 'animation: plate-blink 1200ms steps(2, end) infinite;'} }
-    .failure-stamp  { transform-origin: center; ${reducedMotion ? '' : 'animation: plate-stamp 480ms cubic-bezier(0.2, 0.7, 0.2, 1) both;'} }
+    .failure-stamp  { transform-box: fill-box; transform-origin: center; ${reducedMotion ? '' : 'animation: plate-stamp 480ms cubic-bezier(0.2, 0.7, 0.2, 1) both;'} }
     @keyframes plate-fade { to { opacity: 1; } }
     @keyframes plate-blink { 50% { opacity: 0; } }
-    @keyframes plate-stamp { from { opacity: 0; transform: scale(0.86) rotate(-6deg); } to { opacity: 1; transform: scale(1) rotate(-3deg); } }
+    @keyframes plate-stamp { from { opacity: 0; transform: scale(0.86) rotate(-3deg); } }
     @media (prefers-reduced-motion: reduce) {
       .fade-in, .failure-stamp { animation: none !important; opacity: 1 !important; }
       .cursor { animation: none !important; }
