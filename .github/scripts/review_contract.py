@@ -118,6 +118,11 @@ _SEMVER_BUMP_RE = re.compile(
     r"(?:\.(?P<rev2>\d+))?(?P<suf2>(?:\.\w|[-+_a-zA-Z])[^\s,;)]*)?",
     re.IGNORECASE,
 )
+# Dependabot's commit message names every update twice: a line with its versions
+# and an entry in the metadata list at the end. It links to release notes but
+# never quotes them, so it holds no text written upstream.
+_GROUP_UPDATE_RE = re.compile(r"^Updates `(?P<name>[^`]+)`(?P<versions>.*)$", re.MULTILINE)
+_GROUP_ENTRY_RE = re.compile(r"^- dependency-name: ([\"']?)(?P<name>\S+)\1$", re.MULTILINE)
 _ROW_KIND: dict[str, Kind] = {"Code Review": "code_review", "Security Review": "security_review"}
 _STATUSES = {"completed", "running"}
 LIFECYCLE_EVENTS = {
@@ -700,7 +705,23 @@ def _is_minor_or_patch_bump(match: re.Match[str]) -> bool:
     maj2, min2, pat2 = int(match.group("maj2")), int(match.group("min2")), int(match.group("pat2"))
     rev1 = int(match.group("rev1") or 0)
     rev2 = int(match.group("rev2") or 0)
+    if maj1 == maj2 == 0:  # a new 0.x version may break what the last one allowed
+        return min1 == min2 and (pat2, rev2) > (pat1, rev1)
     return maj1 == maj2 and (min2, pat2, rev2) > (min1, pat1, rev1)
+
+
+def _is_minor_or_patch_group(message: str) -> bool:
+    """Whether Dependabot's commit message lists only minor or patch updates.
+
+    A group title names no versions, and the PR body can show only the first
+    update before upstream release notes start, so neither can decide this.
+    """
+    updates = list(_GROUP_UPDATE_RE.finditer(message))
+    names = [entry.group("name") for entry in _GROUP_ENTRY_RE.finditer(message)]
+    if not updates or sorted(update.group("name") for update in updates) != sorted(names):
+        return False
+    bumps = [_SEMVER_BUMP_RE.fullmatch(update.group("versions").strip()) for update in updates]
+    return all(bump is not None and _is_minor_or_patch_bump(bump) for bump in bumps)
 
 
 def review_exemption(snapshot: Snapshot) -> str | None:
@@ -735,7 +756,9 @@ def review_exemption(snapshot: Snapshot) -> str | None:
             if all(_is_minor_or_patch_bump(match) for match in matches):
                 return "dependabot_minor_or_patch"
             return None
-        if _DEV_GROUP_RE.search(title):
+        if _DEV_GROUP_RE.search(title) and all(
+            _is_minor_or_patch_group(commit["message"]) for commit in commits
+        ):
             return "dependabot_minor_or_patch"
     return None
 

@@ -96,6 +96,24 @@ class ReviewContractSmokeTest(unittest.TestCase):
         snapshot["unresolved_threads"] = 1
         self.assert_blocked(snapshot, "unresolved_threads")
 
+    def test_dependabot_needs_a_review_for_a_new_0x_version(self) -> None:
+        snapshot = _base()
+        snapshot["pr_author"] = "dependabot[bot]"
+        snapshot["changed_files"] = ["uv.lock"]
+        for commit in snapshot["commits"]:
+            commit["author_email"] = "49699333+dependabot[bot]@users.noreply.github.com"
+            commit["committer_email"] = "noreply@github.com"
+        for version, exemption in (("0.14.2", "dependabot_minor_or_patch"), ("0.15.0", None)):
+            snapshot["title"] = f"Bump ruff from 0.14.1 to {version}"
+            self.assertEqual(rc.review_exemption(snapshot), exemption)
+            snapshot["title"] = "Bump the minor-and-patch group with 1 update"
+            for commit in snapshot["commits"]:
+                commit["message"] = (
+                    f"Updates `ruff` from 0.14.1 to {version}\n\n---\n"
+                    "updated-dependencies:\n- dependency-name: ruff\n...\n"
+                )
+            self.assertEqual(rc.review_exemption(snapshot), exemption)
+
     def test_ai_attribution_blocks(self) -> None:
         snapshot = copy.deepcopy(_base())
         snapshot["commits"][0]["message"] += f"\n\n{TRAILER}"
