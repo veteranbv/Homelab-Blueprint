@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
-from scripts.check_privacy import scan
+from scripts.check_privacy import main, scan
 
 
 class PrivacyTests(unittest.TestCase):
@@ -126,6 +129,11 @@ class PrivacyTests(unittest.TestCase):
             ("-".join(("02", "ab", "cd", "ef", "01", "23")), "MAC address"),
             ("nas.tail1a2b3" + ".ts" + ".net", "local hostname"),
             ("nas" + ".internal", "local hostname"),
+            ("nas" + ".local", "local hostname"),
+            ("nas" + ".lan", "local hostname"),
+            ("nas" + ".home.arpa", "local hostname"),
+            ("VLAN" + " 40", "VLAN identifier"),
+            ("op:" + "//Vault/item/field", "1Password reference"),
             ("/home" + "/someone", "local user path"),
             ("/Users" + "/someone", "local user path"),
         ):
@@ -151,6 +159,24 @@ class PrivacyTests(unittest.TestCase):
             (root / "dist" / "built.md").write_text("private-codename", encoding="utf-8")
             errors = scan(root, ["private-codename"])
         self.assertEqual(["guide.md:1: configured private term"], errors)
+
+    def test_the_owner_denylist_comes_from_the_environment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "guide.md").write_text("the private-codename rack", encoding="utf-8")
+            for terms, expected in (("other, Private-Codename", ["guide.md:1: configured private term"]), ("", [])):
+                with patch.dict("os.environ", {"BLUEPRINT_PRIVATE_TERMS": terms}):
+                    self.assertEqual(expected, scan(root), terms)
+
+    def test_a_finding_fails_the_run(self) -> None:
+        for errors, code in ((["guide.md:1: local hostname"], 1), ([], 0)):
+            with (
+                patch("scripts.check_privacy.scan", return_value=errors),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()) as problems,
+            ):
+                self.assertEqual(code, main())
+            self.assertEqual(errors, problems.getvalue().splitlines())
 
 
 if __name__ == "__main__":

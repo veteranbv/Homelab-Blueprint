@@ -116,6 +116,10 @@ def audit_live(projects: list[Project], today: dt.date, max_activity_age_days: i
         except (OSError, ValueError, urllib.error.URLError) as exc:
             errors.append(f"{project_id}: GitHub check failed: {exc}")
             continue
+        # GitHub answers for the old name of a repository that was renamed or moved.
+        full_name = str(metadata.get("full_name", github))
+        if full_name.casefold() != github.casefold():
+            errors.append(f"{project_id}: GitHub repository is now {full_name}")
         if metadata.get("archived") is True:
             errors.append(f"{project_id}: GitHub repository is archived")
         if metadata.get("disabled") is True:
