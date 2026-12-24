@@ -94,9 +94,9 @@ def check_url(url: str) -> None:
             if response.status >= 400:
                 raise ValueError(f"HTTP {response.status}")
     except urllib.error.HTTPError as exc:
-        # Authentication and bot-protection responses still prove that the
-        # configured host exists. Other client/server errors remain failures.
-        if exc.code not in {401, 403}:
+        # Authentication, bot-protection and rate-limit responses still prove
+        # that the configured host exists. Other errors remain failures.
+        if exc.code not in {401, 403, 429}:
             raise
 
 

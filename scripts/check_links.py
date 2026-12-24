@@ -15,9 +15,15 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRECTORIES = {".git", "dist", "node_modules", "playwright-report", "test-results"}
-MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
-HTML_SRC = re.compile(r"\bsrc=\"([^\"]+)\"")
+# Only the end of the link text matters, so a badge inside a link is fine. The
+# target may hold one pair of parentheses, as Wikipedia addresses do.
+MARKDOWN_LINK = re.compile(r"\]\(((?:[^()]|\([^()]*\))*)\)")
+REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(\S+)", re.MULTILINE)
+HTML_LINK = re.compile(r"\b(?:src|href)=\"([^\"]*)\"")
 HTML_SRCSET = re.compile(r"\bsrcset=\"([^\"]+)\"")
+HTML_ANCHOR = re.compile(r"\b(?:id|name)=\"([^\"]+)\"")
+FENCED_CODE = re.compile(r"^(`{3,}|~{3,}).*?^\1", re.MULTILINE | re.DOTALL)
+HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
 
 
 def targets(text: str) -> list[str]:
@@ -27,29 +33,55 @@ def targets(text: str) -> list[str]:
         for candidate in srcset.split(",")
         if candidate.strip()
     ]
-    return MARKDOWN_LINK.findall(text) + HTML_SRC.findall(text) + srcset_targets
+    links = MARKDOWN_LINK.findall(text) + REFERENCE.findall(text) + HTML_LINK.findall(text)
+    # A target may be followed by a title: [text](page.md "Title").
+    return [(link.split() or [""])[0].strip("<>") for link in links] + srcset_targets
+
+
+def anchors(text: str) -> set[str]:
+    """Return the names GitHub gives the headings, plus any set in HTML."""
+    found = set(HTML_ANCHOR.findall(text))
+    seen: dict[str, int] = {}
+    for heading in HEADING.findall(FENCED_CODE.sub("", text)):
+        words = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+        slug = re.sub(r"[^\w\- ]", "", words.strip().lower()).replace(" ", "-")
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        found.add(f"{slug}-{count}" if count else slug)
+    return found
 
 
 def markdown_files(root: Path = ROOT) -> list[Path]:
     return [
         path
         for path in sorted(root.rglob("*.md"))
-        if not any(part in SKIP_DIRECTORIES for part in path.parts)
+        if not any(part in SKIP_DIRECTORIES for part in path.relative_to(root).parts)
     ]
 
 
 def check(root: Path = ROOT) -> list[str]:
     errors: list[str] = []
     for markdown in markdown_files(root):
-        for raw_target in targets(markdown.read_text(encoding="utf-8")):
-            target = raw_target.split()[0]
+        source = markdown.relative_to(root)
+        for target in targets(markdown.read_text(encoding="utf-8")):
+            if not target:
+                errors.append(f"{source}: empty link")
+                continue
             parsed = urlsplit(target)
-            if parsed.scheme or target.startswith("#") or target.startswith("mailto:"):
+            if parsed.scheme or parsed.netloc:
                 continue
             local = unquote(parsed.path)
             resolved = root / local.lstrip("/") if local.startswith("/") else markdown.parent / local
+            if not local:
+                resolved = markdown
             if not resolved.exists():
-                errors.append(f"{markdown.relative_to(root)}: missing {target}")
+                errors.append(f"{source}: missing {target}")
+            elif (
+                parsed.fragment
+                and resolved.suffix == ".md"
+                and unquote(parsed.fragment) not in anchors(resolved.read_text(encoding="utf-8"))
+            ):
+                errors.append(f"{source}: no heading for {target}")
     return errors
 
 
@@ -57,7 +89,7 @@ def external_urls(root: Path = ROOT) -> list[str]:
     urls: set[str] = set()
     for markdown in markdown_files(root):
         for target in targets(markdown.read_text(encoding="utf-8")):
-            parsed = urlsplit(target.split()[0])
+            parsed = urlsplit(target)
             if parsed.scheme in {"http", "https"}:
                 urls.add(parsed._replace(fragment="").geturl())
     return sorted(urls)

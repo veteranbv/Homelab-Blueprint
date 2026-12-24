@@ -114,7 +114,7 @@ typed operations I already trusted. See
 - **Local AI:** choose hardware by usable accelerator memory and workload, then
   keep inference separate from household-critical infrastructure where practical.
 
-The [reviewed recommendations registry](recommendations.toml) records 26 core
+The [reviewed recommendations registry](recommendations.toml) records the core
 infrastructure and flagship-service choices, their roles, project locations,
 and last-reviewed dates. Individual guides cite the primary evidence behind
 additional specialist choices. Automated checks catch obvious drift; humans

@@ -21,4 +21,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/audit_recommendations.py
       - name: Check external citations
+        # One failing check must not hide the other for a month.
+        if: ${{ !cancelled() }}
         run: python3 scripts/check_links.py --external
