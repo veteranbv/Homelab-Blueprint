@@ -50,6 +50,10 @@ export function BlueprintBuilder() {
       '',
       recommendation.caution,
       '',
+      `- Outcome: ${recommendation.outcome.title}`,
+      `- Start with: ${recommendation.outcome.start}`,
+      `- Next: ${recommendation.outcome.next}`,
+      '',
       ...recommendation.sequence.map((step, index) => `${index + 1}. ${step}`),
       '',
       `Blueprint: ${window.location.href}`,
@@ -134,6 +138,14 @@ export function BlueprintBuilder() {
           <p className="eyebrow">Your starting architecture</p>
           <h2>{recommendation.foundation}</h2>
           <p>{recommendation.caution}</p>
+          <dl>
+            <dt className="eyebrow">Outcome</dt>
+            <dd>{recommendation.outcome.title}</dd>
+            <dt className="eyebrow">Start with</dt>
+            <dd>{recommendation.outcome.start}</dd>
+            <dt className="eyebrow">Next</dt>
+            <dd>{recommendation.outcome.next}</dd>
+          </dl>
           <button type="button" onClick={() => void copyMarkdown()}>
             {copyLabels[copyState]}
           </button>

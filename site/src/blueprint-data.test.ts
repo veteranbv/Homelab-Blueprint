@@ -36,6 +36,13 @@ describe('blueprint recommendations', () => {
     expect(result.foundation).toContain('K3s')
     expect(result.caution).toContain('explicit scheduling')
   })
+
+  it('brings the advice of the chosen outcome', () => {
+    for (const outcome of outcomes) {
+      const result = recommendBlueprint({ outcome: outcome.id, workload: 'one-host', irreplaceableData: true })
+      expect(result.outcome).toBe(outcome)
+    }
+  })
 })
 
 describe('editorial data', () => {
