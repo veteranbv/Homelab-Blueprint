@@ -36,9 +36,10 @@ class RecommendationTests(unittest.TestCase):
         self.assertTrue(any("must be a TOML date" in error for error in errors))
 
     def test_bot_protection_still_counts_as_reachable(self) -> None:
-        error = urllib.error.HTTPError("https://example.test", 403, "Forbidden", {}, None)
-        with patch("urllib.request.urlopen", side_effect=error):
-            check_url("https://example.test")
+        for code in (401, 403, 429):
+            error = urllib.error.HTTPError("https://example.test", code, "Refused", {}, None)
+            with patch("urllib.request.urlopen", side_effect=error):
+                check_url("https://example.test")
 
     def test_missing_homepage_is_rejected(self) -> None:
         error = urllib.error.HTTPError("https://example.test", 404, "Not Found", {}, None)

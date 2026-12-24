@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.check_links import check, check_external_url, targets
+from scripts.check_links import check, check_external_url, external_urls, targets
 
 
 class LinkTests(unittest.TestCase):
@@ -40,6 +40,56 @@ class LinkTests(unittest.TestCase):
             (dependency / "README.md").write_text("[missing](missing.md)\n", encoding="utf-8")
 
             self.assertEqual([], check(root))
+
+    def check_pages(self, **pages: str) -> list[str]:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, text in pages.items():
+                (root / f"{name}.md").write_text(text, encoding="utf-8")
+            return check(root)
+
+    def test_every_way_to_write_a_link_is_checked(self) -> None:
+        for link in (
+            "[page](gone.md)",
+            '[page](gone.md "Title")',
+            "[page](<gone.md>)",
+            "[![badge](here.md)](gone.md)",
+            "[a [nested] page](gone.md)",
+            "[page][ref]\n\n[ref]: gone.md",
+            '<a href="gone.md">page</a>',
+        ):
+            self.assertEqual(["start.md: missing gone.md"], self.check_pages(start=link, here=""), link)
+        self.assertEqual(["start.md: empty link"], self.check_pages(start="[page]( )"))
+        self.assertEqual([], self.check_pages(start="A note.[^1]\n\n[^1]: gone.md is fine here."))
+
+    def test_heading_links_are_checked(self) -> None:
+        page = (
+            "# Storage & backup\n## Step\n## Step\n## Use `zfs send`\n## See [the plan](start.md)\n"
+            '<a id="custom"></a>\n\n```bash\n# not a heading\n```\n## After the code\n'
+        )
+        for name in ("storage--backup", "step", "step-1", "use-zfs-send", "see-the-plan", "custom", "after-the-code"):
+            self.assertEqual([], self.check_pages(start=f"[x](page.md#{name})", page=page), name)
+        for name in ("step-2", "not-a-heading", "gone"):
+            expected = [f"start.md: no heading for page.md#{name}"]
+            self.assertEqual(expected, self.check_pages(start=f"[x](page.md#{name})", page=page), name)
+        self.assertEqual([], self.check_pages(start="# Here\n[x](#here)"))
+        self.assertEqual(["start.md: no heading for #gone"], self.check_pages(start="# Here\n[x](#gone)"))
+
+    def test_external_addresses_keep_their_parentheses(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "a.md").write_text(
+                "[a](https://example.test/Disk_(storage)#top) and [b](//example.test/x)", encoding="utf-8"
+            )
+            self.assertEqual(["https://example.test/Disk_(storage)"], external_urls(root))
+            self.assertEqual([], check(root))
+
+    def test_only_folders_inside_the_repository_are_skipped(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "dist" / "clone"
+            root.mkdir(parents=True)
+            (root / "README.md").write_text("[guide](gone.md)\n", encoding="utf-8")
+            self.assertEqual(["README.md: missing gone.md"], check(root))
 
 
 if __name__ == "__main__":
