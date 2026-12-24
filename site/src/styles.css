@@ -1586,8 +1586,22 @@ legend {
   background: var(--paper-tint);
 }
 
-.recommendation-lead p {
+.recommendation-lead p,
+.recommendation-lead dd {
   line-height: 1.5;
+}
+
+.recommendation-lead dl {
+  margin: 28px 0;
+}
+
+.recommendation-lead dt {
+  margin-bottom: 4px;
+}
+
+.recommendation-lead dd {
+  margin: 0 0 16px;
+  font-family: var(--hl-font-prose);
 }
 
 .recommendation button {

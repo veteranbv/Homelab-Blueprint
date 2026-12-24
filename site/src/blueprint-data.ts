@@ -54,12 +54,14 @@ export interface BlueprintChoice {
 }
 
 export interface BlueprintRecommendation {
+  outcome: Outcome
   foundation: string
   sequence: readonly string[]
   caution: string
 }
 
 export function recommendBlueprint(choice: BlueprintChoice): BlueprintRecommendation {
+  const outcome = outcomes.find(({ id }) => id === choice.outcome)!
   const foundation =
     choice.workload === 'one-host'
       ? 'Linux + Docker Compose'
@@ -86,5 +88,5 @@ export function recommendBlueprint(choice: BlueprintChoice): BlueprintRecommenda
         ? 'Keep inference outside the dependency chain for DNS, storage, backups, and administration.'
         : 'Do not buy another machine until the current one has a measured limit.'
 
-  return { foundation, sequence, caution }
+  return { outcome, foundation, sequence, caution }
 }

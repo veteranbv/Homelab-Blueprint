@@ -76,13 +76,34 @@ test('chapter prose uses site routes for images and the next chapter', async ({ 
 test('builder produces a permalink and copies a Markdown plan', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await openInteractive(page, '/builder/')
+  await page.getByRole('radio', { name: /Make the invisible visible/ }).check()
   await page.getByRole('radio', { name: /Mixed VMs/ }).check()
   await page.getByRole('radio', { name: /No\. Recovery/ }).check()
   await expect(page.getByRole('heading', { name: 'Proxmox VE + small Linux guests' })).toBeVisible()
+  await expect(page.locator('.recommendation dd')).toHaveText([
+    'Make the invisible visible',
+    'An existing computer, one Linux install, and one service you care about.',
+    'Add Compose, monitoring, and virtualization only when the lesson needs them.',
+  ])
   await expect(page).toHaveURL(/workload=mixed/)
   await expect(page).toHaveURL(/data=valuable/)
   await page.getByRole('button', { name: 'Copy as Markdown' }).click()
   await expect(page.getByRole('button', { name: 'Copied as Markdown' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`## Proxmox VE + small Linux guests
+
+Do not buy another machine until the current one has a measured limit.
+
+- Outcome: Make the invisible visible
+- Start with: An existing computer, one Linux install, and one service you care about.
+- Next: Add Compose, monitoring, and virtualization only when the lesson needs them.
+
+1. Define one useful workload and its owner.
+2. Build the smallest foundation: Proxmox VE + small Linux guests.
+3. Create an encrypted copy on another failure domain, then restore it.
+4. Add reachability, host health, job heartbeats, and an alert path.
+5. Run it for a month before adding another layer.
+
+Blueprint: ${page.url()}`)
 })
 
 for (const [query, outcome, workload, data] of [
