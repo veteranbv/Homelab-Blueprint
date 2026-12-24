@@ -471,7 +471,7 @@ select:focus-visible {
   grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.6fr);
 }
 
-.plate-stage-heading h2,
+.plate-stage-heading h1,
 .section-intro h2 {
   font-family: var(--hl-font-mono);
   font-size: clamp(36px, 5vw, 64px);
@@ -492,7 +492,7 @@ select:focus-visible {
 .plate-tab.is-active { background: hsl(var(--hl-accent) / 0.1); color: hsl(var(--hl-accent)); }
 .plate-tab.is-active { box-shadow: inset 0 -2px hsl(var(--hl-accent)); }
 
-.plate-info h3,
+.plate-info h2,
 .plate-reader-title,
 .plate-viewer-title {
   font-family: var(--hl-font-mono);
@@ -1076,7 +1076,7 @@ footer {
   margin-bottom: 40px;
 }
 
-.plate-stage-heading h2,
+.plate-stage-heading h1,
 .section-intro h2,
 .agentic h2,
 .closing h2 {
@@ -1174,7 +1174,7 @@ footer {
   margin-bottom: 6px;
 }
 
-.plate-info h3 {
+.plate-info h2 {
   margin: 0 0 8px;
   font-family: var(--font-serif);
   font-size: clamp(24px, 2.6vw, 32px);
@@ -1927,7 +1927,7 @@ footer a {
     font-size: clamp(54px, 16vw, 84px);
   }
 
-  .plate-stage-heading h2,
+  .plate-stage-heading h1,
   .section-intro h2,
   .agentic h2,
   .closing h2 {
@@ -2113,13 +2113,13 @@ body .terminal-hero {
 }
 
 body .hero h1,
-body .plate-stage-heading h2,
+body .plate-stage-heading h1,
 body .section-intro h2,
 body .agentic h2,
 body .closing h2,
 body .roadmap-main strong,
 body .plate-tab-name,
-body .plate-info h3,
+body .plate-info h2,
 body .recommendation h2,
 body .recommendation h3 {
   font-family: var(--hl-font-mono);

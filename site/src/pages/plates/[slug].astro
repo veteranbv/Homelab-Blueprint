@@ -1,6 +1,6 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro'
-import { plateSlug } from '../../lib/plates'
+import { plateSlug, plateTitle } from '../../lib/plates'
 import { PLATES } from '../../plates/models'
 import { PlateStage } from '../../plates/PlateStage'
 
@@ -12,7 +12,7 @@ const { plate } = Astro.props
 ---
 
 <BaseLayout
-  title={`Plate ${plate.number}: ${plate.name}`}
+  title={plateTitle(plate)}
   description={plate.teachingPoint}
   canonicalPath={`/plates/${plateSlug(plate.id)}/`}
   imagePath={`/images/${plate.id}.png`}

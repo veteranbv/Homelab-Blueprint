@@ -1,7 +1,7 @@
 ---
 import GuideFooter from '../components/GuideFooter.astro'
 import GuideHeader from '../components/GuideHeader.astro'
-import { canonicalUrl, withBase } from '../lib/paths'
+import { canonicalUrl, pageTitle, siteName, withBase } from '../lib/paths'
 import '../styles/homelab-tokens.css'
 import '../styles.css'
 
@@ -13,12 +13,12 @@ interface Props {
 }
 
 const {
-  title = 'Homelab Blueprint',
+  title = siteName,
   description = 'A maintained, evidence-first guide to building and operating a useful homelab.',
   canonicalPath = '/',
   imagePath = '/images/plate-01.png',
 } = Astro.props
-const fullTitle = title === 'Homelab Blueprint' ? title : `${title} | Homelab Blueprint`
+const fullTitle = pageTitle(title)
 const canonical = canonicalUrl(canonicalPath)
 const socialImage = canonicalUrl(imagePath)
 ---
@@ -33,7 +33,7 @@ const socialImage = canonicalUrl(imagePath)
     <link rel="canonical" href={canonical} />
     <link rel="icon" href={withBase('/favicon.svg')} type="image/svg+xml" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Homelab Blueprint" />
+    <meta property="og:site_name" content={siteName} />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
