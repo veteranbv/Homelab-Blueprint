@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import io
 import unittest
 import urllib.error
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.check_links import check, check_external_url, external_urls, targets
+from scripts.check_links import check, check_external_url, external_urls, main, targets
 
 
 class LinkTests(unittest.TestCase):
@@ -29,6 +31,27 @@ class LinkTests(unittest.TestCase):
         error = urllib.error.HTTPError("https://example.test", 404, "Not Found", {}, None)
         with patch("urllib.request.urlopen", side_effect=error):
             self.assertIn("HTTP 404", check_external_url("https://example.test") or "")
+
+    def test_unreachable_host_is_reported(self) -> None:
+        with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("no such host")):
+            self.assertIn("no such host", check_external_url("https://example.test") or "")
+
+    @patch("scripts.check_links.check_external", return_value=["https://example.test: HTTP 404"])
+    @patch("scripts.check_links.check")
+    def test_a_broken_link_fails_the_run(self, check_mock, _check_external) -> None:
+        for arguments, local, expected in (
+            ([], [], []),
+            ([], ["README.md: missing gone.md"], ["README.md: missing gone.md"]),
+            (["--external"], [], ["https://example.test: HTTP 404"]),
+        ):
+            check_mock.return_value = local
+            with (
+                patch("sys.argv", ["check_links.py", *arguments]),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()) as problems,
+            ):
+                self.assertEqual(1 if expected else 0, main(), arguments)
+            self.assertEqual(expected, problems.getvalue().splitlines())
 
     def test_generated_and_dependency_trees_are_skipped(self) -> None:
         with TemporaryDirectory() as directory:

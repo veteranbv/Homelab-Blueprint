@@ -2,12 +2,26 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import tempfile
 import unittest
 import urllib.error
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
-from scripts.audit_recommendations import audit_live, check_url, load_registry, main, validate
+from scripts.audit_recommendations import audit_live, check_url, load_registry, main, request_json, validate
+
+TODAY = dt.date(2026, 7, 16)
+PROJECT = {
+    "id": "sample",
+    "name": "Sample",
+    "category": "monitoring",
+    "homepage": "https://example.test",
+    "github": "owner/sample",
+    "classification": "default",
+    "tier": "starter",
+    "last_reviewed": TODAY,
+}
 
 
 class RecommendationTests(unittest.TestCase):
@@ -67,6 +81,75 @@ class RecommendationTests(unittest.TestCase):
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(1, main())
         audit_live_mock.assert_not_called()
+
+    def test_each_metadata_mistake_is_named(self) -> None:
+        self.assertEqual([], validate([PROJECT], TODAY, 120))
+        for change, message in (
+            ({"classification": "favorite"}, "invalid classification"),
+            ({"tier": "expert"}, "invalid tier"),
+            ({"homepage": "http://example.test"}, "homepage must use https"),
+            ({"last_reviewed": TODAY + dt.timedelta(days=1)}, "last_reviewed is in the future"),
+            ({"github": "https://github.com/owner"}, "github must be owner/repository"),
+            ({"github": "sample"}, "github must be owner/repository"),
+        ):
+            self.assertEqual([f"sample: {message}"], validate([PROJECT | change], TODAY, 120), change)
+
+    def test_a_registry_without_projects_or_of_another_version_is_rejected(self) -> None:
+        for text in ("schema_version = 1\n", 'schema_version = 2\n[[project]]\nid = "sample"\n'):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "recommendations.toml"
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(ValueError, msg=text):
+                    load_registry(path)
+
+    def live_errors(self, answer: dict[str, object], **project: object) -> list[str]:
+        healthy = {"full_name": "Owner/Sample", "archived": False, "disabled": False, "pushed_at": "2026-07-01T00:00:00Z"}
+        with (
+            patch("scripts.audit_recommendations.check_url"),
+            patch("scripts.audit_recommendations.request_json", return_value=healthy | answer),
+        ):
+            return audit_live([PROJECT | project], TODAY, 365)
+
+    def test_each_problem_of_a_repository_is_named(self) -> None:
+        self.assertEqual([], self.live_errors({}))
+        for answer, message in (
+            ({"full_name": "new-owner/sample"}, "GitHub repository is now new-owner/sample"),
+            ({"archived": True}, "GitHub repository is archived"),
+            ({"disabled": True}, "GitHub repository is disabled"),
+            ({"pushed_at": None}, "GitHub activity date is unavailable"),
+        ):
+            self.assertEqual([f"sample: {message}"], self.live_errors(answer), answer)
+        self.assertEqual([], self.live_errors({"pushed_at": "2024-01-01T00:00:00Z"}, activity_exempt=True))
+
+    def test_a_homepage_or_repository_that_is_gone_is_reported(self) -> None:
+        gone = urllib.error.HTTPError("https://example.test", 404, "Not Found", {}, None)
+        with patch("urllib.request.urlopen", side_effect=gone):
+            errors = audit_live([PROJECT], TODAY, 365)
+        reason = "check failed: HTTP Error 404: Not Found"
+        self.assertEqual([f"sample: homepage {reason}", f"sample: GitHub {reason}"], errors)
+
+    def test_github_gets_the_token(self) -> None:
+        for environment, header in (({"GITHUB_TOKEN": "sample"}, "Bearer sample"), ({}, None)):
+            with (
+                patch.dict("os.environ", environment, clear=True),
+                patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")) as urlopen,
+            ):
+                request_json("https://example.test")
+            self.assertEqual(header, urlopen.call_args.args[0].get_header("Authorization"))
+
+    @patch("scripts.audit_recommendations.audit_live", return_value=["sample: GitHub repository is archived"])
+    @patch("scripts.audit_recommendations.load_registry", return_value=[PROJECT | {"last_reviewed": dt.date.today()}])
+    def test_a_live_problem_fails_the_run_unless_it_is_offline(self, _load_registry, audit_live_mock) -> None:
+        for arguments, code in ((["--offline"], 0), ([], 1)):
+            audit_live_mock.reset_mock()
+            with (
+                patch("sys.argv", ["audit_recommendations.py", *arguments]),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()) as problems,
+            ):
+                self.assertEqual(code, main(), arguments)
+            self.assertEqual(code, audit_live_mock.call_count)
+            self.assertEqual("sample: GitHub repository is archived\n" * code, problems.getvalue())
 
 
 if __name__ == "__main__":
