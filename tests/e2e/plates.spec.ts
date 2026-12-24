@@ -18,6 +18,12 @@ function collectPageErrors(page: Page): string[] {
   return errors
 }
 
+// Input sent before the page is interactive is lost, so wait for every component.
+async function openInteractive(page: Page, path: string): Promise<void> {
+  await page.goto(path)
+  await expect(page.locator('astro-island[ssr]')).toHaveCount(0)
+}
+
 async function bodyOverflowX(page: Page): Promise<number> {
   return page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -69,7 +75,7 @@ test('chapter prose uses site routes for images and the next chapter', async ({ 
 
 test('builder produces a permalink and copies a Markdown plan', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await page.goto('/builder/')
+  await openInteractive(page, '/builder/')
   await page.getByRole('radio', { name: /Mixed VMs/ }).check()
   await page.getByRole('radio', { name: /No\. Recovery/ }).check()
   await expect(page.getByRole('heading', { name: 'Proxmox VE + small Linux guests' })).toBeVisible()
@@ -79,7 +85,45 @@ test('builder produces a permalink and copies a Markdown plan', async ({ page, c
   await expect(page.getByRole('button', { name: 'Copied as Markdown' })).toBeVisible()
 })
 
+for (const [query, outcome, workload, data] of [
+  ['?goal=learn', /Make the invisible visible/, /Containers on one host/, /No\. Recovery/],
+  ['?goal=infrastructure&workload=one-host&data=valuable', /Practice serious operations/, /Containers on one host/, /No\. Recovery/],
+  ['?goal=ai&workload=cluster&data=disposable', /Give an agent guardrails/, /multi-node or Kubernetes/, /Yes\. Document/],
+] as const) {
+  test(`shared builder link ${query} opens on its own choices`, async ({ page }) => {
+    const errors = collectPageErrors(page)
+    await page.goto(`/builder/${query}`)
+    await expect(page.getByRole('radio', { name: outcome })).toBeChecked()
+    await expect(page.locator('.outcome-options label.is-selected')).toHaveText(outcome)
+    await expect(page.getByRole('radio', { name: workload })).toBeChecked()
+    await expect(page.getByRole('radio', { name: data })).toBeChecked()
+    expect(errors).toEqual([])
+  })
+}
+
+test('builder says when the browser refuses to copy', async ({ page }) => {
+  const errors = collectPageErrors(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('denied')) },
+    })
+  })
+  await openInteractive(page, '/builder/')
+  await page.getByRole('button', { name: 'Copy as Markdown' }).click()
+  await expect(page.getByRole('button', { name: 'Could not copy. Try again.' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy as Markdown' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 test.describe('interactive plates', () => {
+  test('a link with a plate hash opens that plate', async ({ page }) => {
+    const errors = collectPageErrors(page)
+    await page.goto('/plates/01-question-sheet/#plate-03')
+    await expect(page.locator('#tab-plate-03')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('plate-canvas-plate-03')).toBeAttached()
+    expect(errors).toEqual([])
+  })
+
   test('all five direct routes hydrate the matching plate', async ({ page }) => {
     for (const [id, slug] of PLATES) {
       await page.goto(`/plates/${slug}/`)
@@ -89,7 +133,7 @@ test.describe('interactive plates', () => {
   })
 
   test('failure selection changes plate state', async ({ page }) => {
-    await page.goto('/plates/02-one-useful-host/')
+    await openInteractive(page, '/plates/02-one-useful-host/')
     await page.getByLabel(/simulate a failure/i).selectOption('host')
     await expect(
       page.getByTestId('plate-canvas-plate-02').locator('[data-plate="plate-02"]'),
@@ -98,7 +142,7 @@ test.describe('interactive plates', () => {
   })
 
   test('keyboard arrow keys walk tabs and update the shareable URL', async ({ page }) => {
-    await page.goto('/plates/01-question-sheet/')
+    await openInteractive(page, '/plates/01-question-sheet/')
     await page.locator('#tab-plate-01').focus()
     await page.keyboard.press('ArrowRight')
     await expect(page.locator('#tab-plate-02')).toHaveAttribute('aria-selected', 'true')
@@ -112,6 +156,7 @@ test.describe('interactive plates', () => {
     await page.goto('/plates/04-recovery-chain/')
     await expect(page.locator('.fade-in').first()).toHaveCSS('animation-name', 'none')
     await expect(page.locator('.fade-in').first()).toHaveCSS('opacity', '1')
+    await expect(page.getByTestId('plate-canvas-plate-04')).toHaveClass(/is-static/)
     expect(await bodyOverflowX(page)).toBeLessThanOrEqual(1)
   })
 })

@@ -15,6 +15,7 @@ import { Plate03Boundaries } from './Plate03Boundaries'
 import { Plate04Recovery } from './Plate04Recovery'
 import { Plate05Loop } from './Plate05Loop'
 import type { FailureId, PlateId, PlateManifestEntry, Theme } from './types'
+import { useBrowserValue } from '../lib/browser-value'
 import { chapterHref, withBase } from '../lib/paths'
 import { plateSlug } from '../lib/plates'
 
@@ -22,19 +23,16 @@ interface PlateStageProps {
   initialPlateId?: PlateId
 }
 
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
+
+function subscribeToReducedMotion(onChange: () => void) {
+  const media = window.matchMedia(REDUCED_MOTION)
+  media.addEventListener('change', onChange)
+  return () => media.removeEventListener('change', onChange)
+}
+
 function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  })
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const listener = () => setReduced(media.matches)
-    listener()
-    media.addEventListener('change', listener)
-    return () => media.removeEventListener('change', listener)
-  }, [])
-  return reduced
+  return useBrowserValue(() => window.matchMedia(REDUCED_MOTION).matches, false, subscribeToReducedMotion)
 }
 
 function isPlateId(value: string): value is PlateId {
@@ -42,18 +40,13 @@ function isPlateId(value: string): value is PlateId {
 }
 
 function useActivePlate(initialPlateId: PlateId): [PlateId, (id: PlateId) => void] {
-  const [id, setId] = useState<PlateId>(() => {
-    if (typeof window === 'undefined') return initialPlateId
-    const raw = window.location.hash.replace(/^#/, '')
-    return isPlateId(raw) ? raw : initialPlateId
-  })
+  const linked = useBrowserValue(() => window.location.hash.replace(/^#/, ''), '')
+  const [picked, setPicked] = useState<PlateId | null>(null)
   const update = useCallback((next: PlateId) => {
-    setId(next)
-    if (typeof window !== 'undefined') {
-      history.replaceState(null, '', withBase(`/plates/${plateSlug(next)}/`))
-    }
+    setPicked(next)
+    history.replaceState(null, '', withBase(`/plates/${plateSlug(next)}/`))
   }, [])
-  return [id, update]
+  return [picked ?? (isPlateId(linked) ? linked : initialPlateId), update]
 }
 
 function isFailureId(value: string): value is FailureId {

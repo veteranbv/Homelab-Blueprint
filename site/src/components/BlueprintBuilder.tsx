@@ -5,16 +5,14 @@ import {
   type BlueprintChoice,
   type OutcomeId,
 } from '../blueprint-data'
+import { useBrowserValue } from '../lib/browser-value'
 
 function isOutcomeId(value: string | null): value is OutcomeId {
   return outcomes.some((candidate) => candidate.id === value)
 }
 
-function readInitialChoice(): BlueprintChoice {
-  if (typeof window === 'undefined') {
-    return { outcome: 'household', workload: 'one-host', irreplaceableData: true }
-  }
-  const params = new URLSearchParams(window.location.search)
+function choiceFromQuery(query: string): BlueprintChoice {
+  const params = new URLSearchParams(query)
   const outcome = params.get('goal')
   const workload = params.get('workload')
   return {
@@ -24,9 +22,17 @@ function readInitialChoice(): BlueprintChoice {
   }
 }
 
+const copyLabels = {
+  idle: 'Copy as Markdown',
+  copied: 'Copied as Markdown',
+  failed: 'Could not copy. Try again.',
+}
+
 export function BlueprintBuilder() {
-  const [choice, setChoice] = useState<BlueprintChoice>(readInitialChoice)
-  const [copied, setCopied] = useState(false)
+  const sharedQuery = useBrowserValue(() => window.location.search, '')
+  const [picked, setPicked] = useState<BlueprintChoice | null>(null)
+  const choice = useMemo(() => picked ?? choiceFromQuery(sharedQuery), [picked, sharedQuery])
+  const [copyState, setCopyState] = useState<keyof typeof copyLabels>('idle')
   const recommendation = useMemo(() => recommendBlueprint(choice), [choice])
 
   const updateChoice = (nextChoice: BlueprintChoice) => {
@@ -35,7 +41,7 @@ export function BlueprintBuilder() {
     params.set('workload', nextChoice.workload)
     params.set('data', nextChoice.irreplaceableData ? 'valuable' : 'disposable')
     window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`)
-    setChoice(nextChoice)
+    setPicked(nextChoice)
   }
 
   const copyMarkdown = async () => {
@@ -48,9 +54,13 @@ export function BlueprintBuilder() {
       '',
       `Blueprint: ${window.location.href}`,
     ].join('\n')
-    await navigator.clipboard.writeText(markdown)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1800)
+    try {
+      await navigator.clipboard.writeText(markdown)
+      setCopyState('copied')
+    } catch {
+      setCopyState('failed')
+    }
+    window.setTimeout(() => setCopyState('idle'), 1800)
   }
 
   return (
@@ -125,7 +135,7 @@ export function BlueprintBuilder() {
           <h2>{recommendation.foundation}</h2>
           <p>{recommendation.caution}</p>
           <button type="button" onClick={() => void copyMarkdown()}>
-            {copied ? 'Copied as Markdown' : 'Copy as Markdown'}
+            {copyLabels[copyState]}
           </button>
         </div>
         <ol>
