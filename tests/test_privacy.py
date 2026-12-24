@@ -88,6 +88,70 @@ class PrivacyTests(unittest.TestCase):
         self.assertTrue(any("configured private term" in error for error in fixture_errors))
         self.assertTrue(any(error.startswith("elsewhere.json") and "email address" in error for error in errors))
 
+    def scan_one(self, content: str | bytes, name: str = "notes.md") -> set[str]:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = content.encode() if isinstance(content, str) else content
+            (root / name).write_bytes(data)
+            return {error.split(": ", 1)[1] for error in scan(root, ["private-codename"])}
+
+    def test_secret_names_with_a_prefix_or_quotes_are_reported(self) -> None:
+        value = "correct" + "horsebatterystaple"
+        for line in (
+            f"POSTGRES_PASSWORD={value}",
+            f"  GITEA_TOKEN: {value}",
+            f'{{"password": "{value}"}}',
+            f'client_secret = "{value}"',
+            f"--api-key={value}",
+            f"AWS_SECRET_ACCESS_KEY={value}",
+        ):
+            self.assertEqual({"assigned secret"}, self.scan_one(line), line)
+        header = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        self.assertEqual({"private key"}, self.scan_one(header))
+
+    def test_secret_references_are_allowed(self) -> None:
+        for line in (
+            "GITHUB_TOKEN: ${{ github.token }}",
+            'token = os.environ.get("GITHUB_TOKEN")',
+            "POSTGRES_PASSWORD_FILE=/run/secrets/postgres",
+            "max_tokens: 4096",
+        ):
+            self.assertEqual(set(), self.scan_one(line), line)
+
+    def test_addresses_and_names_are_reported_wherever_they_sit(self) -> None:
+        address = ".".join(("203", "0", "113", "42"))
+        for text, label in (
+            (f"The host is {address}.", "literal IP address"),
+            (f"Is it {address}? Yes.", "literal IP address"),
+            ("-".join(("02", "ab", "cd", "ef", "01", "23")), "MAC address"),
+            ("nas.tail1a2b3" + ".ts" + ".net", "local hostname"),
+            ("nas" + ".internal", "local hostname"),
+            ("/home" + "/someone", "local user path"),
+            ("/Users" + "/someone", "local user path"),
+        ):
+            self.assertEqual({label}, self.scan_one(text), text)
+
+    def test_version_numbers_and_web_paths_are_allowed(self) -> None:
+        for text in ("Release 1.2.3.4.5 is out.", "https://example.com/home/guide", "Run tests internally."):
+            self.assertEqual(set(), self.scan_one(text), text)
+
+    def test_other_encodings_and_file_names_are_scanned(self) -> None:
+        found = {"configured private term"}
+        self.assertEqual(found, self.scan_one("the private-codename rack".encode("utf-16")))
+        self.assertEqual(found, self.scan_one(b"caf\xe9, the private-codename rack"))
+        in_name = {"configured private term in the file name"}
+        self.assertEqual(in_name, self.scan_one("clean", "Private-Codename.md"))
+        self.assertEqual(in_name, self.scan_one(b"\x89PNG", "private-codename.png"))
+
+    def test_only_folders_inside_the_repository_are_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "dist" / "clone"
+            (root / "dist").mkdir(parents=True)
+            (root / "guide.md").write_text("private-codename", encoding="utf-8")
+            (root / "dist" / "built.md").write_text("private-codename", encoding="utf-8")
+            errors = scan(root, ["private-codename"])
+        self.assertEqual(["guide.md:1: configured private term"], errors)
+
 
 if __name__ == "__main__":
     unittest.main()
