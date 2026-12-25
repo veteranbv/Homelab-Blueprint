@@ -115,10 +115,10 @@ export function Plate02OneHost({ theme, failure, reducedMotion }: Plate02Props) 
           d={`M ${HOST.x + HOST.w / 2 - 24} 282 C ${HOST.x + HOST.w / 2 - 20} 254 ${HOST.x + HOST.w / 2 + 20} 254 ${HOST.x + HOST.w / 2 + 24} 282`}
           className="plate-stroke w15"
         />
-        <text x={HOST.x + HOST.w / 2 + 40} y={252} className="t-label-soft">
+        <text x={HOST.x + HOST.w / 2 + 34} y={252} className="t-label-soft">
           TENANT
         </text>
-        <text x={HOST.x + HOST.w / 2 + 40} y={268} className="t-mono-small">
+        <text x={HOST.x + HOST.w / 2 + 34} y={268} className="t-mono-small">
           THE PERSON THE SERVICE IS FOR
         </text>
       </g>

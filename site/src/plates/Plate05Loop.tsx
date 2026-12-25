@@ -131,7 +131,7 @@ export function Plate05Loop({ theme, failure, reducedMotion }: Plate05Props) {
                 <tspan>{card.preview}</tspan>
               </text>
               {sealed && (
-                <g transform={`translate(${CARDS.x + CARDS.w - 62} ${y + 62}) rotate(-10)`}>
+                <g transform={`translate(${CARDS.x + 178} ${y + 22}) rotate(-10)`}>
                   <g className="failure-stamp">
                     <rect x={-36} y={-14} width={72} height={22} className="plate-stroke-warn w15 plate-fill-paper" />
                     <text x={0} y={2} textAnchor="middle" className="t-stamp plate-warn" fill={tokens.warn}>
@@ -231,13 +231,13 @@ export function Plate05Loop({ theme, failure, reducedMotion }: Plate05Props) {
             d="M 0 -70 L 96 0 L 0 70 L -96 0 Z"
             className={identityDown ? 'plate-stroke-warn w4 plate-fill-elevated' : 'plate-stroke w25 plate-fill-elevated'}
           />
-          <text y={-8} textAnchor="middle" className="t-label">
+          <text y={-18} textAnchor="middle" className="t-label">
             POLICY GATE
           </text>
-          <text y={16} textAnchor="middle" className="t-mono-small">
+          <text y={4} textAnchor="middle" className="t-mono-small">
             HUMAN or POLICY
           </text>
-          <text y={36} textAnchor="middle" className="t-body-soft">
+          <text y={24} textAnchor="middle" className="t-body-soft">
             decides what runs
           </text>
           {identityDown && (
@@ -283,7 +283,7 @@ export function Plate05Loop({ theme, failure, reducedMotion }: Plate05Props) {
         </g>
 
         {inferenceDown && (
-          <g className="fade-in" transform={`translate(${boxes[0].x + PIPELINE.boxW / 2} ${boxes[0].y - 24})`}>
+          <g className="fade-in" transform={`translate(${boxes[0].x + PIPELINE.boxW / 2} ${boxes[0].y + 64})`}>
             <text textAnchor="middle" className="t-stamp plate-warn" fill={tokens.warn}>
               HUMAN OBSERVES
             </text>

@@ -162,7 +162,7 @@ export function Plate04Recovery({ theme, failure, reducedMotion }: Plate04Props)
                 />
                 <text
                   x={tabX + tabW - 100}
-                  y={tabY + TABS.height - 16}
+                  y={tabY + 34}
                   textAnchor="end"
                   className="t-stamp plate-warn"
                   fill={tokens.warn}

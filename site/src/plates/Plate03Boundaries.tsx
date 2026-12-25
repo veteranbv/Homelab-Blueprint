@@ -366,7 +366,7 @@ export function Plate03Boundaries({ theme, failure, reducedMotion }: Plate03Prop
       <g>
         <LabelChip
           cx={DOOR.publicToEdge.x}
-          cy={EDGE.y - 6}
+          cy={EDGE.y - 12}
           lines={['443/tcp, HTTPS only', 'TLS SNI required']}
           width={200}
         />
@@ -380,7 +380,7 @@ export function Plate03Boundaries({ theme, failure, reducedMotion }: Plate03Prop
           cx={(CORE.x + CORE.w + DATA.x) / 2}
           cy={DOOR.coreToData.y}
           lines={['documented CIDR', 'service accounts only']}
-          width={220}
+          width={160}
         />
         <LabelChip
           cx={(CORE.x + CORE.w + 30 + ANNEX.x + ANNEX.w / 2) / 2}
@@ -405,9 +405,12 @@ export function Plate03Boundaries({ theme, failure, reducedMotion }: Plate03Prop
           fill="none"
         />
         {identityBroken && (
-          <text y={40} textAnchor="middle" className="t-stamp plate-warn" fill={tokens.warn}>
-            BREAK-GLASS
-          </text>
+          <g>
+            <rect x={-58} y={25} width={116} height={22} className="plate-stroke-warn w15 plate-fill-paper" />
+            <text y={40} textAnchor="middle" className="t-stamp plate-warn" fill={tokens.warn}>
+              BREAK-GLASS
+            </text>
+          </g>
         )}
       </g>
 
