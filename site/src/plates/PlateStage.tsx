@@ -161,7 +161,8 @@ function PlateInspector({ plate, theme, failure, reducedMotion, open, onClose }:
           Close
         </button>
       </div>
-      <div className="plate-viewer-body">
+      {/* Safari lets the keyboard scroll the drawing only if this takes the focus. */}
+      <div className="plate-viewer-body" tabIndex={0} role="region" aria-label="Full drawing">
         <div className="plate-viewer-canvas">
           {open ? renderPlate(plate.id, theme, failure, reducedMotion) : null}
         </div>

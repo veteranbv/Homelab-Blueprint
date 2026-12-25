@@ -31,6 +31,80 @@ async function bodyOverflowX(page: Page): Promise<number> {
   )
 }
 
+// Lists each label of a drawing that a line crosses, or that a shape or another label covers.
+function unreadableLabels(svg: Element): string[] {
+  const parts = [...svg.querySelectorAll('.title-block *, .plate-body *')]
+  const shapes = parts
+    .filter((part) => part instanceof SVGGeometryElement)
+    .map((element) => {
+      const { fill, stroke } = getComputedStyle(element)
+      const { left, right, top, bottom } = element.getBoundingClientRect()
+      return {
+        element,
+        filled: fill !== 'none',
+        lined: stroke !== 'none',
+        stamp: element.closest('.failure-stamp'),
+        near: ({ x, y }: DOMPoint) => x > left - 4 && x < right + 4 && y > top - 4 && y < bottom + 4,
+        inverse: element.getScreenCTM()!.inverse(),
+      }
+    })
+  const labels = parts
+    .filter((part) => part instanceof SVGTextElement)
+    .map((element) => {
+      const style = getComputedStyle(element)
+      const matrix = element.getScreenCTM()!
+      const start = element.getStartPositionOfChar(0)
+      const end = element.getEndPositionOfChar(element.getNumberOfChars() - 1).x
+      return {
+        element,
+        left: start.x,
+        right: end - (Number.parseFloat(style.letterSpacing) || 0),
+        top: start.y - Number.parseFloat(style.fontSize) * 0.7,
+        bottom: start.y,
+        matrix,
+        inverse: matrix.inverse(),
+      }
+    })
+  const problems = new Set<string>()
+  for (const label of labels) {
+    const name = label.element.textContent
+    const stamp = label.element.closest('.failure-stamp')
+    const points: DOMPoint[] = []
+    for (let x = label.left; x <= label.right; x += 2) {
+      for (const part of [0.1, 0.5, 0.9]) {
+        const y = label.top + (label.bottom - label.top) * part
+        points.push(new DOMPoint(x, y).matrixTransform(label.matrix))
+      }
+    }
+    const isLater = (other: Element) =>
+      Boolean(label.element.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING)
+    // Paint the shapes in order. A line counts only where no later shape hides it again.
+    const crossed = points.map(() => false)
+    for (const { element, filled, lined, stamp: shapeStamp, near, inverse } of shapes) {
+      // A failure crosses out the card it hits, but must not cross out the words that name it.
+      const crosses = lined && (!shapeStamp || shapeStamp === stamp)
+      points.forEach((point, index) => {
+        if (!near(point)) return
+        const local = point.matrixTransform(inverse)
+        if (filled && element.isPointInFill(local)) {
+          crossed[index] = false
+          if (isLater(element)) problems.add(`a shape covers "${name}"`)
+        }
+        if (crosses && element.isPointInStroke(local)) crossed[index] = true
+      })
+    }
+    if (crossed.includes(true)) problems.add(`a line crosses "${name}"`)
+    for (const other of labels.filter((candidate) => isLater(candidate.element))) {
+      const overlap = points.some((point) => {
+        const { x, y } = point.matrixTransform(other.inverse)
+        return x > other.left && x < other.right && y > other.top && y < other.bottom
+      })
+      if (overlap) problems.add(`"${other.element.textContent}" covers "${name}"`)
+    }
+  }
+  return [...problems]
+}
+
 test('landing renders the unified guide without console errors', async ({ page }) => {
   const errors = collectPageErrors(page)
   await page.goto('/')
@@ -197,6 +271,21 @@ test.describe('interactive plates', () => {
     }
   })
 
+  test('every label on a drawing can be read', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile-380', 'the small screen hides the drawing')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    for (const [id, slug] of PLATES) {
+      await openInteractive(page, `/plates/${slug}/`)
+      const failures = page.getByLabel(/simulate a failure/i)
+      const drawing = page.locator('.plate-canvas svg')
+      for (const failure of await failures.locator('option').evaluateAll((all) => all.map((one) => one.getAttribute('value')!))) {
+        await failures.selectOption(failure)
+        await expect(drawing).toHaveAttribute('data-failure', failure)
+        expect.soft(await drawing.evaluate(unreadableLabels), `${id}, failure ${failure}`).toEqual([])
+      }
+    }
+  })
+
   test('keys move the selection, the focus, the title and the shareable URL', async ({ page }) => {
     await openInteractive(page, '/plates/01-question-sheet/')
     await page.locator('#tab-plate-01').focus()
@@ -233,6 +322,24 @@ test('mobile reader replaces the unreadably small SVG', async ({ page }, testInf
   await expect(page.getByTestId('plate-reader-plate-02')).toBeVisible()
   await expect(page.getByTestId('plate-canvas-plate-02')).toBeHidden()
   expect(await bodyOverflowX(page)).toBeLessThanOrEqual(1)
+})
+
+test('the keyboard can open, scroll and close the full drawing', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-380', 'mobile project only')
+  await openInteractive(page, '/plates/02-one-useful-host/')
+  await page.getByRole('button', { name: 'Inspect the full drawing' }).focus()
+  await page.keyboard.press('Enter')
+  const viewer = page.getByRole('dialog', { name: 'One useful host' })
+  await expect(viewer).toBeVisible()
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  expect(violations.map((item) => item.id)).toEqual([])
+  const drawing = viewer.getByRole('region', { name: 'Full drawing' })
+  await page.keyboard.press('Tab')
+  await expect(drawing).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => drawing.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
 })
 
 const chapters = readdirSync('docs').filter((name) => /^\d{2}-.+\.md$/.test(name))
