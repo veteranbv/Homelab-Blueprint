@@ -82,6 +82,22 @@ class RecommendationTests(unittest.TestCase):
                 self.assertEqual(1, main())
         audit_live_mock.assert_not_called()
 
+    @patch("scripts.audit_recommendations.audit_live", return_value=["sample: GitHub repository is archived"])
+    @patch("scripts.audit_recommendations.load_registry")
+    def test_an_overdue_review_does_not_hide_a_live_problem(self, load_registry_mock, _audit_live) -> None:
+        load_registry_mock.return_value = [PROJECT | {"last_reviewed": dt.date.today() - dt.timedelta(days=121)}]
+        overdue = "sample: review is 121 days old\n"
+        for arguments, expected in (
+            (["--offline"], overdue),
+            ([], overdue + "sample: GitHub repository is archived\n"),
+        ):
+            with (
+                patch("sys.argv", ["audit_recommendations.py", *arguments]),
+                redirect_stderr(io.StringIO()) as problems,
+            ):
+                self.assertEqual(1, main(), arguments)
+            self.assertEqual(expected, problems.getvalue())
+
     def test_each_metadata_mistake_is_named(self) -> None:
         self.assertEqual([], validate([PROJECT], TODAY, 120))
         for change, message in (

@@ -146,7 +146,9 @@ def main() -> int:
     try:
         projects = load_registry()
         errors = validate(projects, today, args.max_age_days)
-        if not args.offline and not errors:
+        # The live check needs complete metadata. An overdue review does not stop it,
+        # because it would hide a project that is archived or gone.
+        if not args.offline and not validate(projects, today, max_age_days=sys.maxsize):
             errors.extend(audit_live(projects, today, args.max_activity_age_days))
     except (OSError, ValueError, tomllib.TOMLDecodeError) as exc:
         print(f"registry error: {exc}", file=sys.stderr)
