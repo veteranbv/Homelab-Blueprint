@@ -139,6 +139,42 @@ class PrivacyTests(unittest.TestCase):
         ):
             self.assertEqual({label}, self.scan_one(text), text)
 
+    def test_every_way_to_write_a_vlan_number_is_reported(self) -> None:
+        for text in (
+            "VLAN" + "40",
+            "VLAN" + ": 40",
+            "VLAN" + " ID 40",
+            "VLAN" + " tag 40",
+            "VLAN" + "s 10 and 20",
+            "VLAN" + " IDs 10, 20",
+            "vlan" + "_id: 40",
+            "vlan" + "-id=40",
+            "native_vl" + "an=40",
+            '{"vl' + 'an": 40}',
+            '{"vl' + 'an_id": 40}',
+        ):
+            self.assertEqual({"VLAN identifier"}, self.scan_one(text), text)
+
+    def test_a_private_network_written_with_a_wildcard_is_reported(self) -> None:
+        for text, label in (
+            ("10." + "20.30.x", "private 10/8 address"),
+            ("10." + "20.x.x", "private 10/8 address"),
+            ("172." + "16.4.x", "private 172.16/12 address"),
+            ("192." + "168.20.x", "private 192.168/16 address"),
+            ("192." + "168.20.X.", "private 192.168/16 address"),
+            ("192." + "168.20.*", "private 192.168/16 address"),
+        ):
+            self.assertEqual({label}, self.scan_one(text), text)
+
+    def test_general_talk_of_networks_is_allowed(self) -> None:
+        for text in (
+            "Remove VLAN IDs, MAC addresses and usernames.",
+            "Use one VLAN per zone, not an impressive VLAN count.",
+            "Use three VLANs. 10 hosts fit in each.",
+            "Home routers often use 192.168.x.x or 10.x.x.x.",
+        ):
+            self.assertEqual(set(), self.scan_one(text), text)
+
     def test_version_numbers_and_web_paths_are_allowed(self) -> None:
         for text in ("Release 1.2.3.4.5 is out.", "https://example.com/home/guide", "Run tests internally."):
             self.assertEqual(set(), self.scan_one(text), text)

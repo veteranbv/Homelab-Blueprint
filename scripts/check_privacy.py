@@ -37,12 +37,15 @@ PATTERNS = {
     "local user path": re.compile(r"(?:/Users|(?<![\w.-])/home)/[A-Za-z0-9._-]+"),
     "1Password reference": re.compile(r"op://"),
     "MAC address": re.compile(r"\b[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}\b"),
-    "private 10/8 address": re.compile(r"\b10(?:\.\d{1,3}){3}\b"),
-    "private 172.16/12 address": re.compile(r"\b172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}\b"),
-    "private 192.168/16 address": re.compile(r"\b192\.168(?:\.\d{1,3}){2}\b"),
+    # The end may be a wildcard: 192.168.<n>.x names a network as well as an address does.
+    "private 10/8 address": re.compile(r"\b10\.\d{1,3}(?:\.(?:\d{1,3}|[xX*])){2}(?!\w)"),
+    "private 172.16/12 address": re.compile(r"\b172\.(?:1[6-9]|2\d|3[01])(?:\.(?:\d{1,3}|[xX*])){2}(?!\w)"),
+    "private 192.168/16 address": re.compile(r"\b192\.168\.\d{1,3}\.(?:\d{1,3}|[xX*])(?!\w)"),
     "email address": re.compile(r"(?<!/)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
     "local hostname": re.compile(r"\b[A-Za-z0-9][A-Za-z0-9.-]*\.(?:local|lan|home\.arpa|internal|ts\.net)\b", re.IGNORECASE),
-    "VLAN identifier": re.compile(r"\bVLAN\s*[-:#]?\s*\d{1,4}\b", re.IGNORECASE),
+    "VLAN identifier": re.compile(
+        r"(?<![A-Za-z0-9])VLANs?(?:[\s_-]*(?:IDs?|tags?))?[\"']?[\s_:=#-]*\d{1,4}\b", re.IGNORECASE
+    ),
     "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY"),
     # The name may carry a prefix (POSTGRES_PASSWORD) or be a quoted JSON key.
     "assigned secret": re.compile(
